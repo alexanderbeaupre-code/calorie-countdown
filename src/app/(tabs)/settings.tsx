@@ -168,6 +168,21 @@ function Account() {
           <>
             <Text style={s.body}>Signed in as {session.user.email}. Your clock syncs across devices.</Text>
             {!!syncError && <Text style={[s.dim, { color: C.coral }]}>Last sync problem: {syncError}</Text>}
+            <Text style={[s.dim, { marginTop: 4 }]}>Set or change your password, so you can sign in on other devices without an email link.</Text>
+            <TextInput value={password} onChangeText={setPassword} placeholder="New password (8+ characters)" placeholderTextColor={C.dim} secureTextEntry autoCapitalize="none" autoComplete="new-password" textContentType="newPassword" style={[s.input, { flex: 0 }]} accessibilityLabel="New password" />
+            <Button
+              label={busy ? 'Saving…' : 'Set password'}
+              disabled={busy || password.length < 8}
+              onPress={() =>
+                run(async () => {
+                  const { error } = await supabase!.auth.updateUser({ password });
+                  if (error) throw error;
+                  setPassword('');
+                  return 'Password saved. Sign in on your other devices with your email and this password.';
+                })
+              }
+            />
+            {!!msg && <Text style={s.dim}>{msg}</Text>}
             <Button label="Sign out" onPress={signOut} />
           </>
         ) : (
