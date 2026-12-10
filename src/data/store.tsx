@@ -218,7 +218,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         remote((id) => supabase!.from('profiles').update({ clock_mode: mode }).eq('user_id', id));
       },
       addEntry: (kind, kcal, label = '', meal, extra) => {
-        if (!(kcal > 0)) return;
+        // Zero-calorie foods (diet soda, black coffee) are fine; a workout needs calories
+        if (!(kcal >= 0) || (kind === 'exercise' && !(kcal > 0))) return;
         const k = today();
         const e: Entry = { id: uid(), kind, kcal: Math.round(kcal), label: label.trim().slice(0, 120), at: Date.now() };
         if (kind === 'food') e.meal = meal ?? mealForTime(new Date());
