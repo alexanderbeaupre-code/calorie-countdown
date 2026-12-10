@@ -8,6 +8,8 @@
  * Units: pounds, inches, kcal. 1 lb of body weight ≈ 3,500 kcal.
  */
 
+import type { Nutrients } from './nutrients';
+
 export const KCAL_PER_LB = 3500;
 const DAY_MS = 86_400_000;
 
@@ -40,7 +42,15 @@ export type Entry = {
   label: string;
   at: number; // epoch ms
   meal?: Meal; // food only
+  nutrients?: Nutrients; // amounts for this entry, when the food came from search
 };
+
+/** A saved entry the user can log again with one tap. */
+export type Favorite = { id: string; kind: Entry['kind']; label: string; kcal: number; nutrients?: Nutrients };
+
+/** A named group of foods logged together as one entry. */
+export type RecipeItem = { label: string; kcal: number; nutrients?: Nutrients };
+export type Recipe = { id: string; name: string; items: RecipeItem[] };
 
 export type DayLog = {
   entries: Entry[];

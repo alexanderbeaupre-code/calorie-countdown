@@ -1,15 +1,16 @@
 import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { ScrollView, Text, TextInput, View } from 'react-native';
+import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import {
-  dailyBurn, dayKey, MEALS, mealForTime, mealLabel, mealOf, overallClock, todayClock,
-  type Days, type Entry, type Meal, type Profile,
+  dailyBurn, dayKey, MEALS, mealForTime, mealLabel, overallClock, todayClock,
+  type Days, type Meal, type Profile,
 } from '@/core/clock';
 import { useStore } from '@/data/store';
 import { Button, Segmented } from '@/ui/Button';
 import { FoodSearch } from '@/ui/FoodSearch';
+import { LogList } from '@/ui/LogList';
 import { C, F, fmt, s } from '@/ui/theme';
 
 /** Re-renders `fps` times a second so the digits tick. Kept in a small component so the rest of the screen doesn't. */
@@ -123,30 +124,8 @@ function CustomRow({ placeholder, color, buttonLabel, onSubmit }: { placeholder:
   );
 }
 
-function LogGroup({ title, sign, total, items }: { title: string; sign: string; total: number; items: Entry[] }) {
-  return (
-    <View style={{ marginTop: 12 }}>
-      <View style={[s.row, { justifyContent: 'space-between' }]}>
-        <Text style={[s.dim, { fontWeight: '700', color: C.ink }]}>{title}</Text>
-        <Text style={[s.dim, { fontVariant: ['tabular-nums'] }]}>{sign}{fmt(total)}</Text>
-      </View>
-      {items.map((e) => (
-        <View key={e.id} style={[s.row, { justifyContent: 'space-between', paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: C.line }]}>
-          <View style={{ flex: 1 }}>
-            <Text style={s.body} numberOfLines={2}>{e.label || (e.kind === 'food' ? 'Food' : 'Workout')}</Text>
-            <Text style={s.dim}>{new Date(e.at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}</Text>
-          </View>
-          <Text style={{ color: e.kind === 'food' ? C.coral : C.glow, fontSize: 16, fontVariant: ['tabular-nums'] }}>
-            {sign}{fmt(e.kcal)}
-          </Text>
-        </View>
-      ))}
-    </View>
-  );
-}
-
 export default function ClockScreen() {
-  const { profile, days, mode, setMode, setWeight, undoLast, addEntry } = useStore();
+  const { profile, days, mode, setMode, setWeight, addEntry, favorites, logFavorite } = useStore();
   const [w, setW] = useState('');
   const [note, setNote] = useState('');
   const [meal, setMeal] = useState<Meal>(() => mealForTime(new Date()));
@@ -167,13 +146,8 @@ export default function ClockScreen() {
     );
   }
 
-  const items = [...(today?.entries ?? [])].sort((a, b) => b.at - a.at);
-  const groups = [
-    ...MEALS.map((m) => ({ key: m.value, title: m.label, sign: '+', items: items.filter((e) => e.kind === 'food' && mealOf(e) === m.value) })),
-    { key: 'exercise', title: 'Exercise', sign: '−', items: items.filter((e) => e.kind === 'exercise') },
-  ]
-    .filter((g) => g.items.length)
-    .map((g) => ({ ...g, total: g.items.reduce((a, e) => a + e.kcal, 0) }));
+  const entries = today?.entries ?? [];
+  const workoutFavs = favorites.filter((f) => f.kind === 'exercise');
   return (
     <SafeAreaView style={s.screen} edges={['top']}>
       <ScrollView contentContainerStyle={s.scroll} keyboardShouldPersistTaps="handled">
@@ -186,21 +160,29 @@ export default function ClockScreen() {
           <Clock profile={profile} days={days} mode={mode} />
         </View>
 
-        <View style={[s.row, { justifyContent: 'space-between' }]}>
-          <Text style={s.h2}>Eat (adds to the clock)</Text>
-          {items.length > 0 && <Button label="Undo last" onPress={undoLast} style={{ minHeight: 36, marginTop: 14 }} />}
-        </View>
+        <Text style={s.h2}>Eat (adds to the clock)</Text>
         <View style={[s.row, { marginBottom: 8, flexWrap: 'wrap' }]}>
           <Text style={s.dim}>Adding to</Text>
           <Segmented value={meal} onChange={setMeal} options={MEALS} />
         </View>
         <FoodSearch meal={meal} />
         <CustomRow placeholder="What (optional)" color={C.coral} buttonLabel="Add" onSubmit={(k, l) => addEntry('food', k, l || mealLabel(meal), meal)} />
-        {groups.filter((g) => g.key !== 'exercise').map((g) => <LogGroup key={g.key} title={g.title} sign={g.sign} total={g.total} items={g.items} />)}
+        <LogList day={todayK} entries={entries} show="food" hint />
 
         <Text style={s.h2}>Move (burns it down)</Text>
         <CustomRow placeholder="Workout (optional)" color={C.glow} buttonLabel="Log" onSubmit={(k, l) => addEntry('exercise', k, l || 'Workout')} />
-        {groups.filter((g) => g.key === 'exercise').map((g) => <LogGroup key={g.key} title={g.title} sign={g.sign} total={g.total} items={g.items} />)}
+        {workoutFavs.length > 0 && (
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 10 }}>
+            {workoutFavs.map((f) => (
+              <Pressable key={f.id} onPress={() => logFavorite(f, 'snack')} accessibilityRole="button" accessibilityLabel={`Log ${f.label}, ${f.kcal} calories`}
+                style={{ borderWidth: 1, borderColor: C.line, borderRadius: 12, paddingHorizontal: 10, paddingVertical: 6 }}>
+                <Text style={{ color: C.ink, fontSize: 14 }} numberOfLines={1}>★ {f.label}</Text>
+                <Text style={{ color: C.glow, fontSize: 13 }}>−{fmt(f.kcal)}</Text>
+              </Pressable>
+            ))}
+          </View>
+        )}
+        <LogList day={todayK} entries={entries} show="exercise" />
 
         <Text style={s.h2}>Weigh in</Text>
         <View style={s.row}>

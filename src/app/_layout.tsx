@@ -3,6 +3,7 @@ import { DarkTheme, Stack, ThemeProvider } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
 import { StoreProvider } from '@/data/store';
 import { C } from '@/ui/theme';
@@ -18,11 +19,13 @@ export default function RootLayout() {
   }, [loaded, error]);
   if (!loaded && !error) return null;
   return (
+    <GestureHandlerRootView style={{ flex: 1 }}>
     <ThemeProvider value={theme}>
       <StoreProvider>
         <StatusBar style="light" />
         <Stack screenOptions={{ headerShown: false }} />
       </StoreProvider>
     </ThemeProvider>
+    </GestureHandlerRootView>
   );
 }

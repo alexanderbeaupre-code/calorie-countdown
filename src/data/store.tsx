@@ -8,16 +8,22 @@
 import type { Session } from '@supabase/supabase-js';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
-import { dayKey, mealForTime, type Days, type Entry, type Meal, type Profile } from '@/core/clock';
+import { dayKey, mealForTime, type Days, type Entry, type Favorite, type Meal, type Profile, type Recipe } from '@/core/clock';
+import { addNutrients, cleanNutrients, type Nutrients } from '@/core/nutrients';
+import { customFood, recordUse, type Food, type UsedFood } from '@/data/foods';
 import { storage } from '@/lib/local-storage';
 import { supabase } from '@/lib/supabase';
 
 export type ClockMode = 'today' | 'overall';
-type Saved = { v: 1; profile: Profile | null; days: Days; mode: ClockMode };
+type Saved = {
+  v: 1; profile: Profile | null; days: Days; mode: ClockMode;
+  favorites: Favorite[]; recipes: Recipe[]; history: UsedFood[];
+};
 
 const KEY = 'calorie-countdown:v1';
 const OLD_KEY = 'countdown-calorie:v1'; // name before the rename; read once and migrated
-const empty: Saved = { v: 1, profile: null, days: {}, mode: 'today' };
+const empty: Saved = { v: 1, profile: null, days: {}, mode: 'today', favorites: [], recipes: [], history: [] };
+const MEAL_NAMES = new Set(['breakfast', 'lunch', 'dinner', 'snack', 'food', 'workout']);
 
 function parse(raw: string | null | undefined): Saved | null {
   if (!raw) return null;
@@ -36,6 +42,9 @@ function load(): Saved {
   return parse(storage?.getItem(OLD_KEY)) ?? cur ?? empty;
 }
 
+const sameItem = (a: { kind: string; label: string; kcal: number }, b: { kind: string; label: string; kcal: number }) =>
+  a.kind === b.kind && a.label === b.label && a.kcal === b.kcal;
+
 const uid = () => (globalThis.crypto?.randomUUID ? globalThis.crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`);
 
 /* ---------- server mapping ---------- */
@@ -43,6 +52,7 @@ const uid = () => (globalThis.crypto?.randomUUID ? globalThis.crypto.randomUUID(
 type ProfileRow = {
   user_id: string; weight_lb: number; goal_lb: number; height_in: number; age: number; sex: 'm' | 'f';
   activity: number; deficit_target: number; burn_override: number | null; clock_mode: ClockMode;
+  favorites?: Favorite[]; recipes?: Recipe[]; history?: UsedFood[];
 };
 const toRow = (userId: string, p: Profile, mode: ClockMode): ProfileRow => ({
   user_id: userId, weight_lb: p.weightLb, goal_lb: p.goalLb, height_in: p.heightIn, age: p.age, sex: p.sex,
@@ -57,7 +67,7 @@ async function pull(userId: string): Promise<Saved | null> {
   if (!supabase) return null;
   const [p, e, w] = await Promise.all([
     supabase.from('profiles').select('*').eq('user_id', userId).maybeSingle(),
-    supabase.from('entries').select('id,day,kind,kcal,label,logged_at,meal').eq('user_id', userId),
+    supabase.from('entries').select('id,day,kind,kcal,label,logged_at,meal,nutrients').eq('user_id', userId),
     supabase.from('weigh_ins').select('day,weight_lb').eq('user_id', userId),
   ]);
   if (p.error || e.error || w.error) throw p.error ?? e.error ?? w.error;
@@ -65,17 +75,23 @@ async function pull(userId: string): Promise<Saved | null> {
   const days: Days = {};
   const day = (k: string) => (days[k] ??= { entries: [] });
   for (const r of e.data ?? []) {
-    day(r.day).entries.push({ id: r.id, kind: r.kind, kcal: r.kcal, label: r.label, at: new Date(r.logged_at).getTime(), meal: r.meal ?? undefined });
+    day(r.day).entries.push({ id: r.id, kind: r.kind, kcal: r.kcal, label: r.label, at: new Date(r.logged_at).getTime(), meal: r.meal ?? undefined, nutrients: cleanNutrients(r.nutrients) });
   }
   for (const r of w.data ?? []) day(r.day).weightLb = Number(r.weight_lb);
-  return { v: 1, profile: fromRow(p.data as ProfileRow), days, mode: (p.data as ProfileRow).clock_mode };
+  const row = p.data as ProfileRow;
+  return {
+    v: 1, profile: fromRow(row), days, mode: row.clock_mode,
+    favorites: Array.isArray(row.favorites) ? row.favorites : [],
+    recipes: Array.isArray(row.recipes) ? row.recipes : [],
+    history: Array.isArray(row.history) ? row.history : [],
+  };
 }
 
 async function pushAll(userId: string, s: Saved) {
   if (!supabase || !s.profile) return;
-  await supabase.from('profiles').upsert(toRow(userId, s.profile, s.mode));
+  await supabase.from('profiles').upsert({ ...toRow(userId, s.profile, s.mode), favorites: s.favorites, recipes: s.recipes, history: s.history });
   const entries = Object.entries(s.days).flatMap(([day, d]) =>
-    d.entries.map((e) => ({ id: e.id, user_id: userId, day, kind: e.kind, kcal: e.kcal, label: e.label, logged_at: new Date(e.at).toISOString(), meal: e.meal ?? null })),
+    d.entries.map((e) => ({ id: e.id, user_id: userId, day, kind: e.kind, kcal: e.kcal, label: e.label, logged_at: new Date(e.at).toISOString(), meal: e.meal ?? null, nutrients: e.nutrients ?? null })),
   );
   if (entries.length) await supabase.from('entries').upsert(entries);
   const weighs = Object.entries(s.days)
@@ -91,8 +107,16 @@ type Store = Saved & {
   syncError: string | null;
   saveProfile: (p: Profile) => void;
   setMode: (m: ClockMode) => void;
-  addEntry: (kind: Entry['kind'], kcal: number, label?: string, meal?: Meal) => void;
-  undoLast: () => void;
+  /** Log calories. Pass `food` when it came from search or history so it is remembered. */
+  addEntry: (kind: Entry['kind'], kcal: number, label?: string, meal?: Meal, extra?: { nutrients?: Nutrients; food?: Food }) => void;
+  removeEntry: (day: string, id: string) => void;
+  toggleFavorite: (e: Entry) => void;
+  isFavorite: (e: Entry) => boolean;
+  removeFavorite: (id: string) => void;
+  logFavorite: (f: Favorite, meal: Meal) => void;
+  addToRecipe: (e: Entry, recipe: { id?: string; name?: string }) => void;
+  removeRecipe: (id: string) => void;
+  logRecipe: (r: Recipe, meal: Meal) => void;
   setWeight: (lb: number) => void;
   applyBurn: (kcal: number | null) => void;
   signOut: () => Promise<void>;
@@ -153,9 +177,17 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     [userId],
   );
 
+  const setLists = useCallback(
+    (patch: Partial<Pick<Saved, 'favorites' | 'recipes'>>) => {
+      setState((s) => ({ ...s, ...patch }));
+      remote((id) => supabase!.from('profiles').update(patch).eq('user_id', id));
+    },
+    [remote],
+  );
+
   const store = useMemo<Store>(() => {
     const today = () => dayKey(new Date());
-    return {
+    const api: Store = {
       ...state,
       session,
       syncError,
@@ -172,26 +204,62 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         setState((s) => ({ ...s, mode }));
         remote((id) => supabase!.from('profiles').update({ clock_mode: mode }).eq('user_id', id));
       },
-      addEntry: (kind, kcal, label = '', meal) => {
+      addEntry: (kind, kcal, label = '', meal, extra) => {
         if (!(kcal > 0)) return;
         const k = today();
         const e: Entry = { id: uid(), kind, kcal: Math.round(kcal), label: label.trim().slice(0, 120), at: Date.now() };
         if (kind === 'food') e.meal = meal ?? mealForTime(new Date());
+        if (extra?.nutrients) e.nutrients = extra.nutrients;
+        // Remember foods for search: picked foods as-is, typed foods (with a real name) as a one-portion custom food
+        const used = kind !== 'food' ? null : extra?.food ?? (e.label && !MEAL_NAMES.has(e.label.toLowerCase()) ? customFood(e.label, e.kcal, e.nutrients) : null);
+        const history = used ? recordUse(stateRef.current.history, used, e.at) : null;
         setState((s) => {
           const d = s.days[k] ?? { entries: [] };
-          return { ...s, days: { ...s.days, [k]: { ...d, entries: [...d.entries, e] } } };
+          return { ...s, ...(history && { history }), days: { ...s.days, [k]: { ...d, entries: [...d.entries, e] } } };
         });
         remote((id) =>
-          supabase!.from('entries').insert({ id: e.id, user_id: id, day: k, kind, kcal: e.kcal, label: e.label, logged_at: new Date(e.at).toISOString(), meal: e.meal ?? null }),
+          supabase!.from('entries').insert({
+            id: e.id, user_id: id, day: k, kind, kcal: e.kcal, label: e.label, logged_at: new Date(e.at).toISOString(),
+            meal: e.meal ?? null, nutrients: e.nutrients ?? null,
+          }),
         );
+        if (history) remote((id) => supabase!.from('profiles').update({ history }).eq('user_id', id));
       },
-      undoLast: () => {
-        const k = today();
-        const d = stateRef.current.days[k];
-        if (!d?.entries.length) return;
-        const last = [...d.entries].sort((a, b) => b.at - a.at)[0];
-        setState((s) => ({ ...s, days: { ...s.days, [k]: { ...d, entries: d.entries.filter((e) => e.id !== last.id) } } }));
-        remote(() => supabase!.from('entries').delete().eq('id', last.id));
+      removeEntry: (day, entryId) => {
+        setState((s) => {
+          const d = s.days[day];
+          if (!d) return s;
+          return { ...s, days: { ...s.days, [day]: { ...d, entries: d.entries.filter((e) => e.id !== entryId) } } };
+        });
+        remote(() => supabase!.from('entries').delete().eq('id', entryId));
+      },
+      isFavorite: (e) => stateRef.current.favorites.some((f) => sameItem(f, e)),
+      toggleFavorite: (e) => {
+        const cur = stateRef.current.favorites;
+        const favorites = cur.some((f) => sameItem(f, e))
+          ? cur.filter((f) => !sameItem(f, e))
+          : [{ id: uid(), kind: e.kind, label: e.label || (e.kind === 'food' ? 'Food' : 'Workout'), kcal: e.kcal, nutrients: e.nutrients }, ...cur].slice(0, 50);
+        setLists({ favorites });
+      },
+      removeFavorite: (fid) => setLists({ favorites: stateRef.current.favorites.filter((f) => f.id !== fid) }),
+      logFavorite: (f, meal) => api.addEntry(f.kind, f.kcal, f.label, meal, { nutrients: f.nutrients }),
+      addToRecipe: (e, target) => {
+        if (e.kind !== 'food') return;
+        const item = { label: e.label || 'Food', kcal: e.kcal, nutrients: e.nutrients };
+        const cur = stateRef.current.recipes;
+        const name = target.name?.trim().slice(0, 60);
+        const recipes = target.id
+          ? cur.map((r) => (r.id === target.id ? { ...r, items: [...r.items, item] } : r))
+          : name
+            ? [...cur, { id: uid(), name, items: [item] }]
+            : cur;
+        setLists({ recipes });
+      },
+      removeRecipe: (rid) => setLists({ recipes: stateRef.current.recipes.filter((r) => r.id !== rid) }),
+      logRecipe: (r, meal) => {
+        const kcal = r.items.reduce((a, i) => a + i.kcal, 0);
+        const nutrients = r.items.reduce<Nutrients | undefined>((a, i) => addNutrients(a, i.nutrients), undefined);
+        api.addEntry('food', kcal, r.name, meal, { nutrients });
       },
       setWeight: (lb) => {
         if (!(lb > 50 && lb < 1000)) return;
@@ -212,7 +280,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         await supabase?.auth.signOut();
       },
     };
-  }, [state, session, syncError, remote]);
+    return api;
+  }, [state, session, syncError, remote, setLists]);
 
   return <Ctx.Provider value={store}>{children}</Ctx.Provider>;
 }

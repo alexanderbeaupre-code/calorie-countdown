@@ -19,6 +19,7 @@ export default function TabLayout() {
         tabBarLabelStyle: { fontSize: 12, fontWeight: '600' },
       }}>
       <Tabs.Screen name="index" options={{ title: 'Clock', tabBarIcon: icon('◷') }} />
+      <Tabs.Screen name="report" options={{ title: 'Report', tabBarIcon: icon('≡') }} />
       <Tabs.Screen name="calendar" options={{ title: 'Calendar', tabBarIcon: icon('▦') }} />
       <Tabs.Screen name="settings" options={{ title: 'Settings', tabBarIcon: icon('⚙') }} />
     </Tabs>

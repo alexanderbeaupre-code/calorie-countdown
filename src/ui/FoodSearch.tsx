@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, Text, TextInput, View } from 'react-native';
 
 import type { Meal } from '@/core/clock';
-import { kcalFor, searchPackaged, searchUsda, type Food } from '@/data/foods';
+import { kcalFor, matchUsed, nutrientsFor, searchPackaged, searchUsda, type Food } from '@/data/foods';
 import { useStore } from '@/data/store';
 
 import { Button } from './Button';
@@ -19,33 +19,39 @@ function Picker({ food, meal, onDone }: { food: Food; meal: Meal; onDone: () => 
   const byGrams = grams.trim() !== '' && g > 0 && g <= 5000;
   const portion = food.portions[pi];
   const kcal = byGrams ? Math.round((food.kcal100g * g) / 100) : kcalFor(food, portion, qty);
-  const label = byGrams ? `${food.name}, ${Math.round(g)} g` : `${food.name}${qty === 1 ? '' : ` ×${qty}`}, ${portion.label}`;
+  const custom = food.source === 'custom';
+  const usedGrams = byGrams ? g : portion.grams * qty;
+  const label = byGrams
+    ? `${food.name}, ${Math.round(g)} g`
+    : custom
+      ? `${food.name}${qty === 1 ? '' : ` ×${qty}`}`
+      : `${food.name}${qty === 1 ? '' : ` ×${qty}`}, ${portion.label}`;
   const chip = (on: boolean) => ({ paddingHorizontal: 10, minHeight: 36, justifyContent: 'center' as const, borderRadius: 10, borderWidth: 1, borderColor: on ? C.glow : C.line });
   return (
     <View style={{ backgroundColor: '#0B1510', borderRadius: 12, padding: 10, gap: 8, marginTop: 6 }}>
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, opacity: byGrams ? 0.4 : 1 }}>
+      {!custom && <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, opacity: byGrams ? 0.4 : 1 }}>
         {food.portions.map((p, i) => (
           <Pressable key={p.label + i} onPress={() => { setPi(i); setGrams(''); }} accessibilityRole="button" accessibilityState={{ selected: !byGrams && i === pi }} style={chip(!byGrams && i === pi)}>
             <Text style={{ color: !byGrams && i === pi ? C.glow : C.ink, fontSize: 14 }}>{p.label}</Text>
           </Pressable>
         ))}
-      </View>
+      </View>}
       <View style={[s.row, { opacity: byGrams ? 0.4 : 1 }]}>
         <Text style={s.dim}>Quantity</Text>
         <TextInput value={qtyText} onChangeText={(t) => { setQtyText(t); setGrams(''); }} selectTextOnFocus placeholder="1" placeholderTextColor={C.dim} keyboardType="decimal-pad" accessibilityLabel="Quantity"
           style={[s.input, { flexGrow: 0, flexShrink: 0, flexBasis: 80, width: 80 }]} />
       </View>
-      <View style={[s.row]}>
+      {!custom && <View style={[s.row]}>
         <Text style={s.dim}>or</Text>
         <TextInput value={grams} onChangeText={setGrams} placeholder="grams" placeholderTextColor={C.dim} keyboardType="decimal-pad" accessibilityLabel="Grams"
           style={[s.input, { flexGrow: 0, flexShrink: 0, flexBasis: 110, width: 110, borderColor: byGrams ? C.glow : C.line }]} />
         <Text style={s.dim}>g</Text>
-      </View>
+      </View>}
       <Button
         label={`Add ${fmt(kcal)} kcal`}
         primary
         onPress={() => {
-          addEntry('food', kcal, label.slice(0, 120), meal);
+          addEntry('food', kcal, label.slice(0, 120), meal, { nutrients: nutrientsFor(food, usedGrams), food });
           onDone();
         }}
       />
@@ -61,7 +67,9 @@ function Row({ food, meal, open, onToggle, onDone }: { food: Food; meal: Meal; o
         <View style={{ flex: 1 }}>
           <Text style={s.body} numberOfLines={2}>{food.name}</Text>
           <Text style={s.dim} numberOfLines={1}>
-            {[food.detail, `${fmt(kcalFor(food, p, 1))} kcal per ${p.label}`].filter(Boolean).join(' · ')}
+            {food.source === 'custom'
+              ? `${fmt(food.kcal100g)} kcal · your entry`
+              : [food.detail, `${fmt(kcalFor(food, p, 1))} kcal per ${p.label}`].filter(Boolean).join(' · ')}
           </Text>
         </View>
         <Text style={{ color: C.coral, fontSize: 22 }}>{open ? '−' : '+'}</Text>
@@ -71,8 +79,20 @@ function Row({ food, meal, open, onToggle, onDone }: { food: Food; meal: Meal; o
   );
 }
 
+function QuickChip({ title, kcal, editing, onPress }: { title: string; kcal: number; editing: boolean; onPress: () => void }) {
+  return (
+    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={editing ? `Remove ${title}` : `Add ${title}, ${kcal} calories`}
+      style={{ borderWidth: 1, borderColor: editing ? C.coral : C.line, borderRadius: 12, paddingHorizontal: 10, paddingVertical: 6, maxWidth: '100%' }}>
+      <Text style={{ color: C.ink, fontSize: 14 }} numberOfLines={1}>{editing ? '× ' : ''}{title}</Text>
+      <Text style={{ color: C.coral, fontSize: 13 }}>+{fmt(kcal)}</Text>
+    </Pressable>
+  );
+}
+
 export function FoodSearch({ meal }: { meal: Meal }) {
+  const { history, favorites, recipes, logFavorite, logRecipe, removeFavorite, removeRecipe } = useStore();
   const [q, setQ] = useState('');
+  const [editing, setEditing] = useState(false);
   const [usda, setUsda] = useState<Food[]>([]);
   const [packaged, setPackaged] = useState<Food[]>([]);
   const [busy, setBusy] = useState(false);
@@ -107,7 +127,12 @@ export function FoodSearch({ meal }: { meal: Meal }) {
     setQ('');
     setAdded(label ? `Added ${label}.` : 'Added.');
   };
-  const nothing = q.trim().length >= 2 && !busy && !usda.length && !packaged.length && !err;
+  const used = q.trim().length >= 1 ? matchUsed(history, q.trim()) : [];
+  const usedKeys = new Set(used.map((f) => f.key));
+  const usdaNew = usda.filter((f) => !usedKeys.has(f.key));
+  const packagedNew = packaged.filter((f) => !usedKeys.has(f.key));
+  const nothing = q.trim().length >= 2 && !busy && !used.length && !usda.length && !packaged.length && !err;
+  const favs = favorites.filter((f) => f.kind === 'food');
 
   return (
     <View style={{ gap: 6 }}>
@@ -120,12 +145,37 @@ export function FoodSearch({ meal }: { meal: Meal }) {
       {!!err && <Text style={[s.dim, { color: C.coral }]}>{err}</Text>}
       {nothing && <Text style={s.dim}>No matches. Try fewer words, like “chicken breast” instead of “grilled chicken breast with skin”.</Text>}
 
-      {usda.length > 0 && <Text style={[s.dim, { marginTop: 4 }]}>Foods (USDA)</Text>}
-      {usda.map((f) => (
+      {!q && (favs.length > 0 || recipes.length > 0) && (
+        <View style={{ gap: 6 }}>
+          <View style={[s.row, { justifyContent: 'space-between' }]}>
+            <Text style={s.dim}>Favorites and recipes</Text>
+            <Pressable onPress={() => setEditing(!editing)} accessibilityRole="button" style={{ minHeight: 32, justifyContent: 'center', paddingHorizontal: 4 }}>
+              <Text style={[s.dim, { color: editing ? C.glow : C.dim }]}>{editing ? 'Done' : 'Edit'}</Text>
+            </Pressable>
+          </View>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+            {favs.map((f) => (
+              <QuickChip key={f.id} title={`★ ${f.label}`} kcal={f.kcal} editing={editing}
+                onPress={() => (editing ? removeFavorite(f.id) : (logFavorite(f, meal), setAdded(`Added ${f.label}.`)))} />
+            ))}
+            {recipes.map((r) => (
+              <QuickChip key={r.id} title={`${r.name} (${r.items.length})`} kcal={r.items.reduce((a, i) => a + i.kcal, 0)} editing={editing}
+                onPress={() => (editing ? removeRecipe(r.id) : (logRecipe(r, meal), setAdded(`Added ${r.name}.`)))} />
+            ))}
+          </View>
+        </View>
+      )}
+
+      {used.length > 0 && <Text style={[s.dim, { marginTop: 4 }]}>Used before</Text>}
+      {used.map((f) => (
         <Row key={f.key} food={f} meal={meal} open={open === f.key} onToggle={() => setOpen(open === f.key ? null : f.key)} onDone={() => done(f.name)} />
       ))}
-      {packaged.length > 0 && <Text style={[s.dim, { marginTop: 8 }]}>Packaged foods (Open Food Facts, crowdsourced)</Text>}
-      {packaged.map((f) => (
+      {usdaNew.length > 0 && <Text style={[s.dim, { marginTop: 8 }]}>Foods (USDA)</Text>}
+      {usdaNew.map((f) => (
+        <Row key={f.key} food={f} meal={meal} open={open === f.key} onToggle={() => setOpen(open === f.key ? null : f.key)} onDone={() => done(f.name)} />
+      ))}
+      {packagedNew.length > 0 && <Text style={[s.dim, { marginTop: 8 }]}>Packaged foods (Open Food Facts, crowdsourced)</Text>}
+      {packagedNew.map((f) => (
         <Row key={f.key} food={f} meal={meal} open={open === f.key} onToggle={() => setOpen(open === f.key ? null : f.key)} onDone={() => done(f.name)} />
       ))}
     </View>

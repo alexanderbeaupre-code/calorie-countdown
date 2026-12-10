@@ -33,6 +33,7 @@ def kcal_of(food):
 
 def clean_label(text):
     text = re.sub(r"\s+", " ", text or "").strip(" ,")
+    text = re.sub(r"\bRACC\b", "standard serving", text)  # USDA jargon: reference amount customarily consumed
     return text[:60]
 
 
