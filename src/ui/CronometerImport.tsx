@@ -50,16 +50,19 @@ export function CronometerImport() {
     if (!picked.length) return;
     const detailFrom = addDays(todayKey(profile), -DETAIL_DAYS);
     const { data: d, unknown, perFile } = readCronometer(picked, { detailFrom });
-    const label = { servings: 'food entries', exercises: 'exercises', biometrics: 'biometrics' } as const;
+    const label = { servings: 'food entries', daily: 'daily nutrition', exercises: 'exercises', biometrics: 'biometrics' } as const;
     const empty = perFile.filter((f) => f.kind && f.rows === 0).map((f) => `${f.name} (${label[f.kind!]}) has no rows in its date range`);
     const kinds = new Set(perFile.map((f) => f.kind));
-    const missing = (['servings', 'exercises', 'biometrics'] as const).filter((k) => !kinds.has(k)).map((k) => label[k]);
+    const missing = (['daily', 'exercises', 'biometrics'] as const).filter((k) => !kinds.has(k)).map((k) => label[k]);
     setFiles(picked.map((f) => f.name));
     const found = d.counts.servings + d.counts.workouts + d.counts.weighIns;
     setData(found ? d : null);
     setMsg(
       [
         !found ? 'Nothing to import from these files.' : '',
+        d.counts.namesWithoutCalories
+          ? 'Your Food & Recipe Entries file has food names but no calories. Also export Daily Nutrition with “Include diary group rows” checked, and choose it together with the others.'
+          : '',
         unknown.length ? `Couldn’t read ${unknown.join(', ')} as a Cronometer export.` : '',
         ...empty,
         missing.length && found ? `No ${missing.join(' or ')} file chosen.` : '',
@@ -90,8 +93,9 @@ export function CronometerImport() {
   return (
     <View style={{ gap: 10 }}>
       <Text style={s.dim}>
-        In Cronometer, go to More → Your Account → Export Data, pick “All Time” (or the range you want), and export Food & Recipe Entries, Exercises and
-        Biometrics. Then choose those files here. The last {DETAIL_DAYS} days come in food by food with nutrients; older days come in as one total per meal.
+        In Cronometer, go to More → Your Account → Export Data and set the range at the top to “All Time”. Check “Include diary group rows”, then export
+        Daily Nutrition, Food & Recipe Entries, Exercises and Biometrics. Choose all four files here at once. Daily Nutrition has the calories and nutrients
+        for each meal; the food file adds the names.
       </Text>
       {!session && <Text style={[s.dim, { color: C.gold }]}>Sign in first if you want the import backed up to your account.</Text>}
       <Button label="Choose Cronometer files" onPress={choose} />

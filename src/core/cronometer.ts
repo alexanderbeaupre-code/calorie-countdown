@@ -2,7 +2,9 @@
  * Cronometer import: turns Cronometer's CSV exports into Calorie Countdown days.
  *
  * Cronometer → More → Your Account → Export Data gives separate CSV files:
- *   - Food & Recipe Entries ("servings"): Day, Time, Group, Food Name, Amount, Energy (kcal), nutrients…
+ *   - Daily Nutrition: Date, (Group,) Energy (kcal), nutrients… — calories and nutrients per day or per diary group
+ *   - Food & Recipe Entries ("servings"): Day, (Time,) Group, Food Name, Amount, (Energy (kcal), nutrients…)
+ *     Recent Cronometer exports leave out calories here, so food names label the Daily Nutrition totals.
  *   - Exercises: Day, Time, Group, Exercise, Minutes, Calories Burned
  *   - Biometrics: Day, Time, Group, Metric, Unit, Amount
  * Any of them can be imported on its own. Pure functions only.
@@ -10,7 +12,7 @@
 import { mealId, MEALS, type DayLog, type Days, type Entry, type MealDef } from './clock.ts';
 import type { NutrientKey, Nutrients } from './nutrients';
 
-export type CronometerKind = 'servings' | 'exercises' | 'biometrics';
+export type CronometerKind = 'servings' | 'daily' | 'exercises' | 'biometrics';
 
 /** RFC 4180-ish CSV: quoted fields, doubled quotes, commas and newlines inside quotes. */
 export function parseCsv(text: string): string[][] {
@@ -40,9 +42,13 @@ export function parseCsv(text: string): string[][] {
 
 export function detectKind(header: string[]): CronometerKind | null {
   const h = new Set(header.map((x) => x.trim()));
-  if ((h.has('Food Name') || h.has('Food')) && [...h].some((x) => /^(Energy|Calories)/.test(x))) return 'servings';
+  const hasEnergy = [...h].some((x) => /^(Energy|Calories)/.test(x));
+  // Food & Recipe Entries: one row per food. Some exports carry no calories (names and amounts only).
+  if (h.has('Food Name') || h.has('Food')) return 'servings';
   if (h.has('Exercise') && h.has('Calories Burned')) return 'exercises';
   if (h.has('Metric') && h.has('Amount')) return 'biometrics';
+  // Daily Nutrition: one row per day, or per diary group with "Include diary group rows"
+  if ((h.has('Date') || h.has('Day')) && hasEnergy) return 'daily';
   return null;
 }
 
@@ -124,7 +130,7 @@ export type CronometerImport = {
   days: Days; // entries tagged source 'cronometer'; weightLb from biometrics
   meals: MealDef[]; // diary groups that aren't one of our built-in meals
   foods: ImportedFood[]; // distinct foods, most logged first (for "used before" in search)
-  counts: { foodDays: number; servings: number; workouts: number; weighIns: number };
+  counts: { foodDays: number; servings: number; workouts: number; weighIns: number; namesWithoutCalories?: number };
   range: { from: string; to: string } | null;
 };
 
@@ -142,6 +148,9 @@ export function readCronometer(files: { name: string; text: string }[], opts: Im
   const day = (k: string): DayLog => (out.days[k] ??= { entries: [] });
   const foods = new Map<string, ImportedFood>();
   const foodDays = new Set<string>();
+  const daily = new Map<string, { group: string; kcal: number; nutrients?: Nutrients }[]>();
+  const names = new Map<string, string[]>(); // "day|meal" → food names, from a servings file without calories
+  let nameOnly = 0;
 
   const mealFor = (group: string): string => {
     const g = group.trim();
@@ -172,28 +181,54 @@ export function readCronometer(files: { name: string; text: string }[], opts: Im
     const iTime = col('Time');
     const iGroup = col('Group');
 
+    const iKcal = header.findIndex((h) => /^(Energy|Calories)( \(kcal\))?$/.test(h));
+    const nutCols = header
+      .map((h, i) => {
+        const m = NUTRIENT_COLUMNS.find(([re]) => re.test(h));
+        return m ? ([i, m[1], m[2]] as const) : null;
+      })
+      .filter((x): x is readonly [number, NutrientKey, number] => !!x);
+    const nutrientsOf = (r: string[]) => {
+      const out: Nutrients = {};
+      for (const [i, key, mult] of nutCols) {
+        const v = num(r[i]) * mult;
+        if (v > 0) out[key] = Math.round(v * 1000) / 1000;
+      }
+      return Object.keys(out).length ? out : undefined;
+    };
+
+    if (kind === 'daily') {
+      const iDate = col('Date') >= 0 ? col('Date') : iDay;
+      for (const r of rows.slice(1)) {
+        const d = (r[iDate] ?? '').trim();
+        if (!validDay(d)) continue;
+        const group = iGroup >= 0 ? (r[iGroup] ?? '').trim() : '';
+        const list = daily.get(d) ?? [];
+        list.push({ group, kcal: Math.max(0, Math.round(num(r[iKcal]))), nutrients: nutrientsOf(r) });
+        daily.set(d, list);
+      }
+      continue;
+    }
+
     if (kind === 'servings') {
       const iName = col('Food Name') >= 0 ? col('Food Name') : col('Food');
       const iAmount = col('Amount');
-      const iKcal = header.findIndex((h) => /^(Energy|Calories)( \(kcal\))?$/.test(h));
-      const nutCols = header
-        .map((h, i) => {
-          const m = NUTRIENT_COLUMNS.find(([re]) => re.test(h));
-          return m ? ([i, m[1], m[2]] as const) : null;
-        })
-        .filter((x): x is readonly [number, NutrientKey, number] => !!x);
       rows.slice(1).forEach((r, n) => {
         const d = (r[iDay] ?? '').trim();
         const name = (r[iName] ?? '').trim();
         if (!validDay(d) || !name) return;
+        if (iKcal < 0) {
+          // No calories in this export: keep the names to label the Daily Nutrition totals
+          const meal = mealFor(r[iGroup] ?? '');
+          const k = `${d}|${meal}`;
+          names.set(k, [...(names.get(k) ?? []), name]);
+          nameOnly++;
+          return;
+        }
         const kcal = Math.max(0, Math.round(num(r[iKcal])));
         const meal = mealFor(r[iGroup] ?? '');
         const hm = parseTime(r[iTime]) ?? DEFAULT_TIME[meal || 'snack'] ?? [12, 0];
-        const nutrients: Nutrients = {};
-        for (const [i, key, mult] of nutCols) {
-          const v = num(r[i]) * mult;
-          if (v > 0) nutrients[key] = Math.round(v * 1000) / 1000;
-        }
+        const nutrients = nutrientsOf(r) ?? {};
         const amount = (r[iAmount] ?? '').trim();
         const label = (amount ? `${name}, ${amount}` : name).slice(0, 120);
         const e: Entry = {
@@ -243,6 +278,28 @@ export function readCronometer(files: { name: string; text: string }[], opts: Im
     }
   }
 
+  // Daily Nutrition totals: one entry per diary group (or one per day), labelled with the foods when known
+  for (const [d, list] of daily) {
+    if (foodDays.has(d)) continue; // food-by-food rows with calories already cover this day
+    const grouped = list.filter((x) => x.group && !/^(total|daily total|all)$/i.test(x.group));
+    const use = grouped.length ? grouped : list.filter((x) => !x.group).slice(0, 1);
+    use.forEach((x, n) => {
+      const meal = mealFor(x.group);
+      const foodsHere = names.get(`${d}|${meal}`) ?? (grouped.length ? [] : [...names.entries()].filter(([k]) => k.startsWith(`${d}|`)).flatMap(([, v]) => v));
+      const label = foodsHere.length ? foodsHere.join(', ') : grouped.length ? `${x.group} (Cronometer)` : 'Day total (Cronometer)';
+      if (x.kcal === 0 && !x.nutrients) return;
+      day(d).entries.push({
+        id: stableId(`cronometer|daily|${d}|${x.group}|${n}`),
+        kind: 'food', kcal: x.kcal, label: label.length > 120 ? `${label.slice(0, 117)}…` : label,
+        at: at(d, DEFAULT_TIME[meal || 'snack'] ?? [12, 0]), meal: meal || undefined, source: 'cronometer',
+        ...(x.nutrients ? { nutrients: x.nutrients } : {}),
+      });
+      foodDays.add(d);
+      out.counts.servings++;
+    });
+  }
+  if (nameOnly && !daily.size) out.counts.namesWithoutCalories = nameOnly;
+
   // Older days: one entry per meal (calories only) to keep storage small
   if (opts.detailFrom) {
     for (const [k, d] of Object.entries(out.days)) {
@@ -255,7 +312,7 @@ export function readCronometer(files: { name: string; text: string }[], opts: Im
       const merged: Entry[] = [...byMeal.entries()].map(([m, es]) => ({
         id: stableId(`cronometer|meal|${k}|${m}`),
         kind: 'food', kcal: es.reduce((a, e) => a + e.kcal, 0),
-        label: `${es.length} item${es.length === 1 ? '' : 's'} from Cronometer`,
+        label: es.length === 1 ? es[0].label : `${es.length} items from Cronometer`,
         at: Math.min(...es.map((e) => e.at)), meal: m || undefined, source: 'cronometer',
       }));
       d.entries = [...merged, ...d.entries.filter((x) => x.kind === 'exercise')];

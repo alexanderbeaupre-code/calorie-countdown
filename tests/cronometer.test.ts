@@ -59,3 +59,32 @@ test('import ids are stable, so re-importing replaces instead of duplicating', (
   assert.match(stableId('x'), /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
   assert.notEqual(stableId('x'), stableId('y'));
 });
+
+test('Daily Nutrition with group rows, labelled by a food file without calories', () => {
+  const daily = [
+    'Date,Group,Energy (kcal),Protein (g),Carbs (g),Fat (g),Sodium (mg)',
+    '2026-12-09,Breakfast,420,30,40,12,500',
+    '2026-12-09,Snacks,150,2,30,1,10',
+    '2026-12-09,,570,32,70,13,510', // day total row is ignored when group rows exist
+    '2026-12-08,,1900,150,180,60,2400', // a day with only a total
+  ].join('\n');
+  const names = 'Day,Group,Food Name,Amount,Category\n2026-12-09,"Breakfast","Oatmeal","1 cup","Grains"\n2026-12-09,"Breakfast","Eggs","2 large","Eggs"\n2026-12-08,"Dinner","Steak","8 oz","Beef"\n';
+  const { data } = readCronometer([{ name: 'dailysummary.csv', text: daily }, { name: 'servings.csv', text: names }]);
+  const d9 = data.days['2026-12-09'].entries;
+  assert.equal(d9.length, 2);
+  const b = d9.find((e) => e.meal === 'breakfast')!;
+  assert.equal(b.kcal, 420);
+  assert.equal(b.label, 'Oatmeal, Eggs');
+  assert.equal(b.nutrients!.protein, 30);
+  assert.equal(d9.find((e) => e.meal === 'snack')!.label, 'Snacks (Cronometer)');
+  const d8 = data.days['2026-12-08'].entries;
+  assert.equal(d8.length, 1);
+  assert.equal(d8[0].kcal, 1900);
+  assert.equal(d8[0].label, 'Steak');
+  assert.equal(data.counts.foodDays, 2);
+  assert.equal(data.counts.namesWithoutCalories, undefined);
+  // The names-only file alone imports nothing, and says why
+  const alone = readCronometer([{ name: 'servings.csv', text: names }]).data;
+  assert.equal(alone.counts.servings, 0);
+  assert.equal(alone.counts.namesWithoutCalories, 3);
+});
