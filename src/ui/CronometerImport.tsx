@@ -49,16 +49,22 @@ export function CronometerImport() {
     const picked = await pickFiles();
     if (!picked.length) return;
     const detailFrom = addDays(todayKey(profile), -DETAIL_DAYS);
-    const { data: d, unknown } = readCronometer(picked, { detailFrom });
+    const { data: d, unknown, perFile } = readCronometer(picked, { detailFrom });
+    const label = { servings: 'food entries', exercises: 'exercises', biometrics: 'biometrics' } as const;
+    const empty = perFile.filter((f) => f.kind && f.rows === 0).map((f) => `${f.name} (${label[f.kind!]}) has no rows in its date range`);
+    const kinds = new Set(perFile.map((f) => f.kind));
+    const missing = (['servings', 'exercises', 'biometrics'] as const).filter((k) => !kinds.has(k)).map((k) => label[k]);
     setFiles(picked.map((f) => f.name));
     const found = d.counts.servings + d.counts.workouts + d.counts.weighIns;
     setData(found ? d : null);
     setMsg(
-      !found
-        ? 'These don’t look like Cronometer exports. Use Food & Recipe Entries, Exercises or Biometrics.'
-        : unknown.length
-          ? `Skipped ${unknown.join(', ')} (not a Cronometer export this can read).`
-          : '',
+      [
+        !found ? 'Nothing to import from these files.' : '',
+        unknown.length ? `Couldn’t read ${unknown.join(', ')} as a Cronometer export.` : '',
+        ...empty,
+        missing.length && found ? `No ${missing.join(' or ')} file chosen.` : '',
+        empty.length || !found ? 'In Cronometer’s Export Data window, set the range at the top to All Time before exporting.' : '',
+      ].filter(Boolean).join(' '),
     );
   };
 

@@ -40,7 +40,7 @@ export function parseCsv(text: string): string[][] {
 
 export function detectKind(header: string[]): CronometerKind | null {
   const h = new Set(header.map((x) => x.trim()));
-  if (h.has('Food Name') && [...h].some((x) => x.startsWith('Energy'))) return 'servings';
+  if ((h.has('Food Name') || h.has('Food')) && [...h].some((x) => /^(Energy|Calories)/.test(x))) return 'servings';
   if (h.has('Exercise') && h.has('Calories Burned')) return 'exercises';
   if (h.has('Metric') && h.has('Amount')) return 'biometrics';
   return null;
@@ -137,6 +137,8 @@ export type ImportOptions = {
 export function readCronometer(files: { name: string; text: string }[], opts: ImportOptions = {}) {
   const out: CronometerImport = { days: {}, meals: [], foods: [], counts: { foodDays: 0, servings: 0, workouts: 0, weighIns: 0 }, range: null };
   const unknown: string[] = [];
+  /** What each file held, so the preview can say e.g. "servings.csv: no rows in this range". */
+  const perFile: { name: string; kind: CronometerKind | null; rows: number }[] = [];
   const day = (k: string): DayLog => (out.days[k] ??= { entries: [] });
   const foods = new Map<string, ImportedFood>();
   const foodDays = new Set<string>();
@@ -160,6 +162,7 @@ export function readCronometer(files: { name: string; text: string }[], opts: Im
     if (!rows.length) continue;
     const header = rows[0].map((h) => h.trim());
     const kind = detectKind(header);
+    perFile.push({ name: f.name, kind, rows: Math.max(0, rows.length - 1) });
     if (!kind) {
       unknown.push(f.name);
       continue;
@@ -170,9 +173,9 @@ export function readCronometer(files: { name: string; text: string }[], opts: Im
     const iGroup = col('Group');
 
     if (kind === 'servings') {
-      const iName = col('Food Name');
+      const iName = col('Food Name') >= 0 ? col('Food Name') : col('Food');
       const iAmount = col('Amount');
-      const iKcal = header.findIndex((h) => /^Energy \(kcal\)$/.test(h));
+      const iKcal = header.findIndex((h) => /^(Energy|Calories)( \(kcal\))?$/.test(h));
       const nutCols = header
         .map((h, i) => {
           const m = NUTRIENT_COLUMNS.find(([re]) => re.test(h));
@@ -263,5 +266,5 @@ export function readCronometer(files: { name: string; text: string }[], opts: Im
   out.foods = [...foods.values()].sort((a, b) => b.count - a.count || b.lastUsed - a.lastUsed);
   const keys = Object.keys(out.days).sort();
   out.range = keys.length ? { from: keys[0], to: keys[keys.length - 1] } : null;
-  return { data: out, unknown };
+  return { data: out, unknown, perFile };
 }
