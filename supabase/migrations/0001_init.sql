@@ -60,3 +60,8 @@ alter table public.weigh_ins enable row level security;
 create policy "own profile"   on public.profiles  for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
 create policy "own entries"   on public.entries   for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
 create policy "own weigh-ins" on public.weigh_ins for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
+
+-- API access for signed-in users. (Projects created without "Grant API access to new tables
+-- automatically" need this.) Row-level security above still limits each user to their own rows.
+grant usage on schema public to authenticated;
+grant select, insert, update, delete on public.profiles, public.entries, public.weigh_ins to authenticated;

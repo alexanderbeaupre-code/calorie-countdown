@@ -1,6 +1,6 @@
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { ScrollView, Text, TextInput, View } from 'react-native';
+import { Platform, ScrollView, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { checkProfile, formulaBurn, KCAL_PER_LB, type Profile, type Sex } from '@/core/clock';
@@ -108,7 +108,7 @@ export default function SettingsScreen() {
   );
 }
 
-/** Email sign-in with a 6-digit code (no deep links needed, works on web and native). */
+/** Email sign-in: a link on web; a 6-digit code also works once the email template includes {{ .Token }}. */
 function Account() {
   const { session, signOut, syncError } = useStore();
   const [email, setEmail] = useState('');
@@ -136,14 +136,18 @@ function Account() {
               <View style={s.row}>
                 <TextInput value={email} onChangeText={setEmail} placeholder="you@example.com" placeholderTextColor={C.dim} autoCapitalize="none" keyboardType="email-address" autoComplete="email" style={s.input} accessibilityLabel="Email" />
                 <Button
-                  label={busy ? 'Sending…' : 'Send code'}
+                  label={busy ? 'Sending…' : 'Email me a link'}
                   disabled={busy || !/^\S+@\S+\.\S+$/.test(email)}
                   onPress={async () => {
                     setBusy(true);
-                    const { error } = await supabase!.auth.signInWithOtp({ email: email.trim() });
+                    const redirect = Platform.OS === 'web' && typeof window !== 'undefined' ? window.location.origin : undefined;
+                    const { error } = await supabase!.auth.signInWithOtp({ email: email.trim(), options: { emailRedirectTo: redirect } });
                     setBusy(false);
                     if (error) setMsg(error.message);
-                    else { setStep('code'); setMsg(`We emailed a 6-digit code to ${email.trim()}.`); }
+                    else {
+                      setStep('code');
+                      setMsg(`Check ${email.trim()} and tap the sign-in link. If your email shows a 6-digit code instead, enter it here.`);
+                    }
                   }}
                 />
               </View>

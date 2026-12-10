@@ -47,8 +47,9 @@ Create a **private** repo (e.g. `countdown-calorie`) under your personal account
 1. Create a project at supabase.com (free tier is fine).
 2. **SQL editor** → paste and run `supabase/migrations/0001_init.sql`.
 3. **Authentication → Sign In / Providers → Email**: keep Email enabled.
-4. **Authentication → Emails → Magic Link** template: make sure it includes `{{ .Token }}` so users get a 6-digit code, e.g. `Your Countdown Calorie code is {{ .Token }}`. (The app signs in with a code, so no deep links are needed.)
-5. **Project Settings → API**: copy the project URL and the publishable (anon) key into `.env.local` (see `.env.example`).
+4. **Authentication → URL Configuration**: set Site URL to your Vercel URL and add it (and `http://localhost:8081`) under Redirect URLs, so the emailed sign-in link comes back to the app.
+5. The project URL and publishable key are already in `src/lib/supabase.ts` (both are public by design). To point at a different project, set them in `.env.local` (see `.env.example`).
+6. Optional, for the native app: set up custom SMTP (e.g. Resend) so the **Magic link or OTP** template can include `{{ .Token }}`, and users get a 6-digit code instead of a link.
 
 The publishable key is safe in the app: row-level security means each user can only read and write their own rows.
 

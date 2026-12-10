@@ -3,12 +3,13 @@ import { AppState, Platform } from 'react-native';
 
 import { storage } from './local-storage';
 
-const url = process.env.EXPO_PUBLIC_SUPABASE_URL;
-const key = process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+// The project URL and publishable key are public by design (row-level security protects the data),
+// so they ship as defaults. Override them with EXPO_PUBLIC_* variables for another project.
+const url = process.env.EXPO_PUBLIC_SUPABASE_URL || 'https://svxmjsvymxaohoafcsbz.supabase.co';
+const key = process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY || 'sb_publishable_w-SK6P9lPNIe1oNg9ucuZA_fBmeuDUB';
 
 /**
- * Null until EXPO_PUBLIC_SUPABASE_URL and EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY are set
- * (see .env.example). Without them the app runs fully on-device.
+ * Supabase client. The app still works fully on-device when signed out.
  */
 export const supabase: SupabaseClient | null =
   url && key
@@ -17,7 +18,8 @@ export const supabase: SupabaseClient | null =
           storage: storage ?? undefined,
           autoRefreshToken: true,
           persistSession: true,
-          detectSessionInUrl: false, // sign-in uses a 6-digit email code, not a link
+          // Web signs in from the emailed link; native apps use the 6-digit code instead.
+          detectSessionInUrl: Platform.OS === 'web',
         },
       })
     : null;
