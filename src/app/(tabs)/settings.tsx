@@ -108,21 +108,62 @@ export default function SettingsScreen() {
   );
 }
 
-/** Email sign-in: a link on web; a 6-digit code also works once the email template includes {{ .Token }}. */
+/** Sign-in: email + password (default), or an emailed link as a fallback. */
 function Account() {
   const { session, signOut, syncError } = useStore();
+  const [method, setMethod] = useState<'password' | 'link'>('password');
   const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [code, setCode] = useState('');
-  const [step, setStep] = useState<'email' | 'code'>('email');
+  const [linkSent, setLinkSent] = useState(false);
   const [msg, setMsg] = useState('');
   const [busy, setBusy] = useState(false);
+  const validEmail = /^\S+@\S+\.\S+$/.test(email.trim());
+
+  const run = async (fn: () => Promise<string>) => {
+    setBusy(true);
+    setMsg('');
+    try {
+      setMsg(await fn());
+    } catch (e) {
+      setMsg(e instanceof Error ? e.message : 'Something went wrong.');
+    }
+    setBusy(false);
+  };
+
+  const signIn = () =>
+    run(async () => {
+      const { error } = await supabase!.auth.signInWithPassword({ email: email.trim(), password });
+      if (error) throw new Error(error.message === 'Invalid login credentials' ? 'Wrong email or password. New here? Tap Create account.' : error.message);
+      return '';
+    });
+  const signUp = () =>
+    run(async () => {
+      const { data, error } = await supabase!.auth.signUp({ email: email.trim(), password });
+      if (error) throw error;
+      return data.session ? '' : `Account created. Check ${email.trim()} for a confirmation link, then sign in here.`;
+    });
+  const sendLink = () =>
+    run(async () => {
+      const redirect = Platform.OS === 'web' && typeof window !== 'undefined' ? window.location.origin : undefined;
+      const { error } = await supabase!.auth.signInWithOtp({ email: email.trim(), options: { emailRedirectTo: redirect } });
+      if (error) throw error;
+      setLinkSent(true);
+      return `Check ${email.trim()} and open the link in this same browser. If your email shows a 6-digit code, enter it below.`;
+    });
+  const verify = () =>
+    run(async () => {
+      const { error } = await supabase!.auth.verifyOtp({ email: email.trim(), token: code.trim(), type: 'email' });
+      if (error) throw error;
+      return '';
+    });
 
   return (
     <>
       <Text style={s.h2}>Account</Text>
       <View style={[s.card, { gap: 10 }]}>
         {!supabase ? (
-          <Text style={s.dim}>Sync isn’t set up in this build, so your data stays on this device. (Developers: add the Supabase keys to .env.local.)</Text>
+          <Text style={s.dim}>Sync isn’t set up in this build, so your data stays on this device.</Text>
         ) : session ? (
           <>
             <Text style={s.body}>Signed in as {session.user.email}. Your clock syncs across devices.</Text>
@@ -132,42 +173,30 @@ function Account() {
         ) : (
           <>
             <Text style={s.body}>Sign in to back up your clock and use it on more than one device. Without an account it stays on this device.</Text>
-            {step === 'email' ? (
-              <View style={s.row}>
-                <TextInput value={email} onChangeText={setEmail} placeholder="you@example.com" placeholderTextColor={C.dim} autoCapitalize="none" keyboardType="email-address" autoComplete="email" style={s.input} accessibilityLabel="Email" />
-                <Button
-                  label={busy ? 'Sending…' : 'Email me a link'}
-                  disabled={busy || !/^\S+@\S+\.\S+$/.test(email)}
-                  onPress={async () => {
-                    setBusy(true);
-                    const redirect = Platform.OS === 'web' && typeof window !== 'undefined' ? window.location.origin : undefined;
-                    const { error } = await supabase!.auth.signInWithOtp({ email: email.trim(), options: { emailRedirectTo: redirect } });
-                    setBusy(false);
-                    if (error) setMsg(error.message);
-                    else {
-                      setStep('code');
-                      setMsg(`Check ${email.trim()} and tap the sign-in link. If your email shows a 6-digit code instead, enter it here.`);
-                    }
-                  }}
-                />
-              </View>
+            <View style={{ alignSelf: 'flex-start' }}>
+              <Segmented value={method} onChange={(m) => { setMethod(m); setMsg(''); }} options={[{ value: 'password', label: 'Password' }, { value: 'link', label: 'Email link' }]} />
+            </View>
+            <TextInput value={email} onChangeText={setEmail} placeholder="you@example.com" placeholderTextColor={C.dim} autoCapitalize="none" keyboardType="email-address" autoComplete="email" textContentType="username" style={[s.input, { flex: 0 }]} accessibilityLabel="Email" />
+            {method === 'password' ? (
+              <>
+                <TextInput value={password} onChangeText={setPassword} placeholder="Password (8+ characters)" placeholderTextColor={C.dim} secureTextEntry autoCapitalize="none" autoComplete="password" textContentType="password" style={[s.input, { flex: 0 }]} accessibilityLabel="Password" onSubmitEditing={signIn} />
+                <View style={s.row}>
+                  <Button label={busy ? 'Signing in…' : 'Sign in'} primary disabled={busy || !validEmail || password.length < 8} onPress={signIn} style={{ flex: 1 }} />
+                  <Button label="Create account" disabled={busy || !validEmail || password.length < 8} onPress={signUp} style={{ flex: 1 }} />
+                </View>
+              </>
             ) : (
-              <View style={s.row}>
-                <TextInput value={code} onChangeText={setCode} placeholder="6-digit code" placeholderTextColor={C.dim} keyboardType="number-pad" autoComplete="one-time-code" style={s.input} accessibilityLabel="Code" />
-                <Button
-                  label={busy ? 'Checking…' : 'Sign in'}
-                  disabled={busy || code.trim().length < 6}
-                  onPress={async () => {
-                    setBusy(true);
-                    const { error } = await supabase!.auth.verifyOtp({ email: email.trim(), token: code.trim(), type: 'email' });
-                    setBusy(false);
-                    setMsg(error ? error.message : '');
-                  }}
-                />
-              </View>
+              <>
+                <Button label={busy ? 'Sending…' : linkSent ? 'Send another link' : 'Email me a link'} disabled={busy || !validEmail} onPress={sendLink} />
+                {linkSent && (
+                  <View style={s.row}>
+                    <TextInput value={code} onChangeText={setCode} placeholder="6-digit code (if shown)" placeholderTextColor={C.dim} keyboardType="number-pad" autoComplete="one-time-code" style={s.input} accessibilityLabel="Code" />
+                    <Button label="Verify" disabled={busy || code.trim().length < 6} onPress={verify} />
+                  </View>
+                )}
+              </>
             )}
             {!!msg && <Text style={s.dim}>{msg}</Text>}
-            {step === 'code' && <Button label="Use a different email" onPress={() => { setStep('email'); setCode(''); setMsg(''); }} />}
           </>
         )}
       </View>
