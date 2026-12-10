@@ -138,7 +138,7 @@ export default function ClockScreen() {
     return (
       <SafeAreaView style={s.screen}>
         <ScrollView contentContainerStyle={s.scroll}>
-          <Text style={s.h1}>Countdown Calorie</Text>
+          <Text style={s.h1}>Calorie Countdown</Text>
           <View style={[s.card, { marginTop: 16, gap: 10 }]}>
             <Text style={s.body}>Turn your goal weight into a live calorie countdown. Set up your stats to start the clock.</Text>
             <Button label="Set up my clock" primary onPress={() => router.navigate('/settings')} />
@@ -153,7 +153,7 @@ export default function ClockScreen() {
     <SafeAreaView style={s.screen} edges={['top']}>
       <ScrollView contentContainerStyle={s.scroll} keyboardShouldPersistTaps="handled">
         <View style={[s.row, { justifyContent: 'space-between', marginBottom: 12 }]}>
-          <Text style={s.h1}>Countdown Calorie</Text>
+          <Text style={s.h1}>Calorie Countdown</Text>
           <Text style={s.dim}>{new Date().toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}</Text>
         </View>
         <View style={{ backgroundColor: C.panel, borderColor: C.line, borderWidth: 1, borderRadius: 22, padding: 16, gap: 6 }}>

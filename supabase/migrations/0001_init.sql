@@ -1,4 +1,4 @@
--- Countdown Calorie: initial schema.
+-- Calorie Countdown: initial schema.
 -- Run in the Supabase SQL editor (or `supabase db push`). Every table is private to its owner
 -- through row-level security: a signed-in user can only read and write their own rows.
 

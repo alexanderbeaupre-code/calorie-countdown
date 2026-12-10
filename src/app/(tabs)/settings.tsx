@@ -101,7 +101,7 @@ export default function SettingsScreen() {
 
         <Account />
         <Text style={[s.dim, { marginTop: 24 }]}>
-          Countdown Calorie gives estimates, not medical advice. Talk to a doctor before starting a diet if you have a health condition, are pregnant, or have a history of disordered eating.
+          Calorie Countdown gives estimates, not medical advice. Talk to a doctor before starting a diet if you have a health condition, are pregnant, or have a history of disordered eating.
         </Text>
       </ScrollView>
     </SafeAreaView>

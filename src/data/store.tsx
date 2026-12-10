@@ -15,12 +15,13 @@ import { supabase } from '@/lib/supabase';
 export type ClockMode = 'today' | 'overall';
 type Saved = { v: 1; profile: Profile | null; days: Days; mode: ClockMode };
 
-const KEY = 'countdown-calorie:v1';
+const KEY = 'calorie-countdown:v1';
+const OLD_KEY = 'countdown-calorie:v1'; // name before the rename; read once and migrated
 const empty: Saved = { v: 1, profile: null, days: {}, mode: 'today' };
 
 function load(): Saved {
   try {
-    const raw = storage?.getItem(KEY);
+    const raw = storage?.getItem(KEY) ?? storage?.getItem(OLD_KEY);
     if (!raw) return empty;
     const s = JSON.parse(raw) as Saved;
     return s.v === 1 ? { ...empty, ...s } : empty;

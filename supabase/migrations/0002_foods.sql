@@ -1,4 +1,4 @@
--- Countdown Calorie: searchable food list (USDA FoodData Central, public domain / CC0).
+-- Calorie Countdown: searchable food list (USDA FoodData Central, public domain / CC0).
 -- Read-only for everyone; only the database owner loads data (via SQL editor or scripts).
 
 create extension if not exists pg_trgm with schema extensions;

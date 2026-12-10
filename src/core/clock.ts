@@ -1,5 +1,5 @@
 /**
- * Countdown Calorie — core math.
+ * Calorie Countdown — core math.
  *
  * Pure functions only: no React, no storage, no network. Everything the app shows
  * (the live clock, the calendar, the scale check) is computed here so it can be
@@ -87,7 +87,7 @@ export type ProfileCheck = { ok: true; burn: number } | { ok: false; burn: numbe
 export function checkProfile(p: Profile): ProfileCheck {
   const burn = dailyBurn(p);
   if (!(p.weightLb > 50 && p.goalLb > 50 && p.heightIn > 36 && p.age >= 18 && p.deficitTarget > 0)) {
-    return { ok: false, burn, reason: 'Fill in every field. Countdown Calorie is for adults 18 and over.' };
+    return { ok: false, burn, reason: 'Fill in every field. Calorie Countdown is for adults 18 and over.' };
   }
   if (p.goalLb >= p.weightLb) return { ok: false, burn, reason: 'Goal must be below your current weight.' };
   const max = maxDeficit(p.weightLb);

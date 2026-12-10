@@ -1,15 +1,15 @@
 {
   "expo": {
-    "name": "Countdown Calorie",
-    "slug": "countdown-calorie",
+    "name": "Calorie Countdown",
+    "slug": "calorie-countdown",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
-    "scheme": "countdowncalorie",
+    "scheme": "caloriecountdown",
     "userInterfaceStyle": "dark",
     "ios": {
       "icon": "./assets/expo.icon",
-      "bundleIdentifier": "com.countdowncalorie.app",
+      "bundleIdentifier": "com.caloriecountdown.app",
       "supportsTablet": false
     },
     "android": {
@@ -20,7 +20,7 @@
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
-      "package": "com.countdowncalorie.app"
+      "package": "com.caloriecountdown.app"
     },
     "web": {
       "output": "single",

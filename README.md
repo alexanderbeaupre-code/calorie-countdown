@@ -1,4 +1,4 @@
-# Countdown Calorie
+# Calorie Countdown
 
 Your goal weight, turned into a live calorie countdown.
 
@@ -41,7 +41,7 @@ npx expo start      # press w for web, or scan the QR code with Expo Go
 ## Set up the services (about 15 minutes)
 
 ### 1. GitHub
-Create a **private** repo (e.g. `countdown-calorie`) under your personal account and push this folder.
+Create a **private** repo (e.g. `calorie-countdown`) under your personal account and push this folder.
 
 ### 2. Supabase
 1. Create a project at supabase.com (free tier is fine).
