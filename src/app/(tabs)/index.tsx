@@ -6,6 +6,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { dailyBurn, dayKey, overallClock, todayClock, type Days, type Profile } from '@/core/clock';
 import { useStore } from '@/data/store';
 import { Button, Segmented } from '@/ui/Button';
+import { FoodSearch } from '@/ui/FoodSearch';
 import { C, F, fmt, s } from '@/ui/theme';
 
 /** Re-renders `fps` times a second so the digits tick. Kept in a small component so the rest of the screen doesn't. */
@@ -161,6 +162,8 @@ export default function ClockScreen() {
         </View>
 
         <Text style={s.h2}>Eat (adds to the clock)</Text>
+        <FoodSearch />
+        <Text style={[s.dim, { marginTop: 12, marginBottom: 6 }]}>Or add calories directly</Text>
         <QuickAdd kind="food" color={C.coral} placeholder="What (optional)" chips={[100, 250, 500, 800].map((k) => ({ kcal: k, label: `+${k}` }))} />
         <Text style={s.h2}>Move (burns it down)</Text>
         <QuickAdd kind="exercise" color={C.glow} placeholder="Workout (optional)" chips={[{ kcal: 120, label: 'Walk 30m −120' }, { kcal: 300, label: 'Run 30m −300' }, { kcal: 200, label: 'Lift −200' }]} />
