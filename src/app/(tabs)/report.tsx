@@ -1,8 +1,8 @@
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { Platform, Pressable, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import Svg, { Circle } from 'react-native-svg';
+import Svg, { Circle, G, Path, Text as SvgText } from 'react-native-svg';
 
 import { addDays, dailyBurn, dayKey, eaten, exercised, parseKey } from '@/core/clock';
 import { dayNutrition, fmtAmount, macroSplit, NUTRIENTS, targets, type Group } from '@/core/nutrients';
@@ -24,54 +24,64 @@ function Bar({ label, amount, unit, target, limit }: { label: string; amount: nu
   return (
     <View style={[s.row, { paddingVertical: 7, gap: 10 }]}
       accessible accessibilityLabel={`${label}: ${fmtAmount(amount)} ${unit}${target ? ` of ${fmtAmount(target)} ${limit ? 'limit' : 'target'}, ${Math.round(frac * 100)} percent` : ''}`}>
-      <Text style={{ color: C.ink, fontSize: 14, flex: 1.1 }} numberOfLines={1}>{label}</Text>
-      <Text style={[s.dim, { fontSize: 13, flex: 1, textAlign: 'right', fontVariant: ['tabular-nums'] }]} numberOfLines={1}>
+      <Text style={{ color: C.ink, fontSize: 14, flex: 1.6 }} numberOfLines={1}>{label}</Text>
+      <Text style={[s.dim, { fontSize: 13, flex: 0.9, textAlign: 'right', fontVariant: ['tabular-nums'] }]} numberOfLines={1}>
         {fmtAmount(amount)} {unit}
       </Text>
       {target ? (
-        <View style={{ flex: 1.4, height: 18, borderRadius: 5, backgroundColor: C.track, overflow: 'hidden', justifyContent: 'center' }}>
-          <View style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: `${Math.min(100, frac * 100)}%`, backgroundColor: barColor(frac, limit) }} />
-          <Text style={{ color: frac >= 0.55 ? C.onAccent : C.ink, fontSize: 11, fontWeight: '700', textAlign: 'center', fontVariant: ['tabular-nums'] }}>
-            {limit && frac <= 1 ? `${Math.round(frac * 100)}% of limit` : `${Math.round(frac * 100)}%`}
-          </Text>
+        <View style={{ flex: 1.4, height: 12, borderRadius: 4, backgroundColor: C.track, overflow: 'hidden' }}>
+          <View style={{ width: `${Math.min(100, frac * 100)}%`, height: '100%', backgroundColor: barColor(frac, limit) }} />
         </View>
       ) : (
         <View style={{ flex: 1.4 }} />
       )}
+      <Text style={[s.dim, { fontSize: 13, width: 42, textAlign: 'right', fontVariant: ['tabular-nums'] }]}>
+        {target ? `${Math.round(frac * 100)}%` : ''}
+      </Text>
     </View>
   );
 }
 
-/** Ring of calories from protein, carbs and fat, with the total in the middle. */
-function EnergyRing({ kcal, split }: { kcal: number; split: { protein: number; carbs: number; fat: number } }) {
-  const size = 132;
-  const stroke = 16;
-  const r = (size - stroke) / 2;
-  const circ = 2 * Math.PI * r;
-  const gap = 3; // small break between segments
+const PIE_FONT = Platform.OS === 'web' ? 'system-ui, -apple-system, Segoe UI, Roboto, sans-serif' : undefined;
+
+/** Pie of calories from protein, carbs and fat, each slice labelled with its share. */
+function MacroPie({ split }: { split: { protein: number; carbs: number; fat: number } }) {
+  const size = 240;
+  const r = size / 2 - 2;
+  const c = size / 2;
   const parts = [
-    { key: 'protein', frac: split.protein, color: C.protein },
-    { key: 'carbs', frac: split.carbs, color: C.carbs },
-    { key: 'fat', frac: split.fat, color: C.fat },
-  ].filter((p) => p.frac > 0);
-  let offset = 0;
+    { key: 'protein', label: 'Protein', frac: split.protein, color: C.protein },
+    { key: 'carbs', label: 'Carbs', frac: split.carbs, color: C.carbs },
+    { key: 'fat', label: 'Fat', frac: split.fat, color: C.fat },
+  ].filter((p) => p.frac > 0.0005);
+  const point = (angle: number, radius: number) => [c + radius * Math.sin(angle), c - radius * Math.cos(angle)];
+  let start = 0;
   return (
-    <View style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }}>
-      <Svg width={size} height={size} style={{ position: 'absolute' }}>
-        <Circle cx={size / 2} cy={size / 2} r={r} stroke={C.track} strokeWidth={stroke} fill="none" />
-        {parts.map((p) => {
-          const len = Math.max(0, p.frac * circ - (parts.length > 1 ? gap : 0));
-          const el = (
-            <Circle key={p.key} cx={size / 2} cy={size / 2} r={r} stroke={p.color} strokeWidth={stroke} fill="none"
-              strokeDasharray={`${len} ${circ - len}`} strokeDashoffset={-offset} rotation={-90} origin={`${size / 2}, ${size / 2}`} />
-          );
-          offset += p.frac * circ;
-          return el;
-        })}
-      </Svg>
-      <Text style={{ fontFamily: F.digits, fontSize: 24, color: C.ink, fontVariant: ['tabular-nums'] }}>{fmt(kcal)}</Text>
-      <Text style={[s.dim, { fontSize: 12, marginTop: -2 }]}>kcal</Text>
-    </View>
+    <Svg width={size} height={size} accessibilityLabel={parts.map((p) => `${p.label} ${Math.round(p.frac * 100)} percent`).join(', ')}>
+      {parts.length === 1 && <Circle cx={c} cy={c} r={r} fill={parts[0].color} />}
+      {parts.map((p) => {
+        const end = start + p.frac * 2 * Math.PI;
+        const [x1, y1] = point(start, r);
+        const [x2, y2] = point(end, r);
+        const mid = (start + end) / 2;
+        const [lx, ly] = point(mid, parts.length === 1 ? 0 : r * 0.58);
+        const big = end - start > Math.PI ? 1 : 0;
+        start = end;
+        return (
+          <G key={p.key}>
+            {parts.length > 1 && (
+              <Path d={`M ${c} ${c} L ${x1} ${y1} A ${r} ${r} 0 ${big} 1 ${x2} ${y2} Z`} fill={p.color} stroke={C.panel} strokeWidth={2} />
+            )}
+            {p.frac >= 0.08 && (
+              <>
+                <SvgText x={lx} y={ly - 3} fill="#FFFFFF" fontSize={14} fontWeight="600" fontFamily={PIE_FONT} textAnchor="middle">{p.label}</SvgText>
+                <SvgText x={lx} y={ly + 14} fill="#FFFFFF" fontSize={17} fontWeight="700" fontFamily={PIE_FONT} textAnchor="middle">{`${Math.round(p.frac * 100)}%`}</SvgText>
+              </>
+            )}
+          </G>
+        );
+      })}
+    </Svg>
   );
 }
 
@@ -147,23 +157,19 @@ export default function ReportScreen() {
           </Text>
         )}
         {split && (
-          <View style={[s.card, s.row, { gap: 18, marginBottom: 8, flexWrap: 'wrap' }]}>
-            <EnergyRing kcal={food} split={split} />
-            <View style={{ flex: 1, minWidth: 150, gap: 10 }}>
-              <Text style={[s.dim, { fontWeight: '700', color: C.ink }]}>Energy from</Text>
+          <View style={[s.card, { alignItems: 'center', gap: 14, marginBottom: 8 }]}>
+            <Text style={[s.dim, { fontWeight: '700', color: C.ink, alignSelf: 'flex-start' }]}>Where your {fmt(food)} calories came from</Text>
+            <MacroPie split={split} />
+            <View style={[s.row, { justifyContent: 'center', gap: 18, flexWrap: 'wrap' }]}>
               {([
                 ['Protein', 'protein', C.protein],
                 ['Carbs', 'carbs', C.carbs],
                 ['Fat', 'fat', C.fat],
               ] as const).map(([label, key, color]) => (
-                <View key={key} style={[s.row, { justifyContent: 'space-between' }]}>
-                  <View style={s.row}>
-                    <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: color }} />
-                    <Text style={{ color: C.ink, fontSize: 14 }}>{label}</Text>
-                  </View>
-                  <Text style={[s.dim, { fontVariant: ['tabular-nums'] }]}>
-                    {fmtAmount(totals[key] ?? 0)} g · {Math.round(split[key] * 100)}%
-                  </Text>
+                <View key={key} style={[s.row, { gap: 6 }]}>
+                  <View style={{ width: 10, height: 10, borderRadius: 2, backgroundColor: color }} />
+                  <Text style={{ color: C.ink, fontSize: 14 }}>{label}</Text>
+                  <Text style={[s.dim, { fontVariant: ['tabular-nums'] }]}>{fmtAmount(totals[key] ?? 0)} g</Text>
                 </View>
               ))}
             </View>
