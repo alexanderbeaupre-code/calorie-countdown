@@ -3,7 +3,7 @@ import { Pressable, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import {
-  addDays, calibrateBurn, dailyBurn, dayKey, eaten, endOfDayLogged, endOfDayScale, exercised, hasFood, parseKey,
+  addDays, calibrateBurn, dailyBurn, dayKey, eaten, endOfDayLogged, endOfDayScale, exercised, hasFood, MEALS, mealTotals, parseKey,
   todayClock, trendWeights, type Days, type Profile,
 } from '@/core/clock';
 import { useStore } from '@/data/store';
@@ -80,6 +80,9 @@ export default function CalendarScreen() {
   const rows: [string, string][] = [
     ['Deficit target', fmt(profile.deficitTarget)],
     ['Burn estimate', fmt(dailyBurn(profile))],
+    ...(hasFood(d)
+      ? (MEALS.map((m) => [m.label, mealTotals(d)[m.value]]).filter(([, v]) => (v as number) > 0).map(([l, v]) => [l as string, fmt(v as number)]) as [string, string][])
+      : []),
     ['Eaten', hasFood(d) ? fmt(eaten(d)) : 'not logged'],
     ['Exercise', fmt(exercised(d))],
   ];

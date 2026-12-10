@@ -24,12 +24,22 @@ export type Profile = {
   burnOverride: number | null; // calibrated daily burn, replaces the formula when set
 };
 
+export type Meal = 'breakfast' | 'lunch' | 'dinner' | 'snack';
+export const MEALS: { value: Meal; label: string }[] = [
+  { value: 'breakfast', label: 'Breakfast' },
+  { value: 'lunch', label: 'Lunch' },
+  { value: 'dinner', label: 'Dinner' },
+  { value: 'snack', label: 'Snack' },
+];
+export const mealLabel = (m: Meal) => MEALS.find((x) => x.value === m)!.label;
+
 export type Entry = {
   id: string;
   kind: 'food' | 'exercise';
   kcal: number;
   label: string;
   at: number; // epoch ms
+  meal?: Meal; // food only
 };
 
 export type DayLog = {
@@ -219,4 +229,73 @@ export function overallClock(p: Profile, days: Days, now: Date) {
   const pacePerDay = cal ? Math.max(50, cal.deficitPerDay) : p.deficitTarget;
   const goalDate = new Date(now.getTime() + (remaining / pacePerDay) * DAY_MS);
   return { remaining, lbToGo, progress, pacePerDay, paceFromScale: !!cal, goalDate, trendLb: fromLb };
+}
+
+/* ---------------- meals and quick adds ---------------- */
+
+/** Meal that fits a time of day: breakfast before 11, lunch before 4pm, dinner before 9pm, snack otherwise. */
+export function mealForTime(d: Date): Meal {
+  const h = d.getHours();
+  if (h >= 4 && h < 11) return 'breakfast';
+  if (h >= 11 && h < 16) return 'lunch';
+  if (h >= 16 && h < 21) return 'dinner';
+  return 'snack';
+}
+
+/** Meal of a food entry; older entries without one are placed by the time they were logged. */
+export const mealOf = (e: Entry): Meal => e.meal ?? mealForTime(new Date(e.at));
+
+export function mealTotals(d?: DayLog): Record<Meal, number> {
+  const t: Record<Meal, number> = { breakfast: 0, lunch: 0, dinner: 0, snack: 0 };
+  for (const e of d?.entries ?? []) if (e.kind === 'food') t[mealOf(e)] += e.kcal;
+  return t;
+}
+
+const SPLIT: Record<Meal, number> = { breakfast: 0.25, lunch: 0.35, dinner: 0.3, snack: 0.1 };
+const round50 = (n: number) => Math.max(50, Math.round(n / 50) * 50);
+
+/**
+ * One quick-add per meal: what was eaten at that meal on the most recent day with food logged
+ * (usually yesterday); otherwise a share of the planned daily intake.
+ */
+export function suggestedMeals(p: Profile, days: Days, todayKey: string) {
+  let ref: DayLog | undefined;
+  let refKey: string | null = null;
+  for (let i = 1; i <= 7; i++) {
+    const k = addDays(todayKey, -i);
+    if (hasFood(days[k])) {
+      ref = days[k];
+      refKey = k;
+      break;
+    }
+  }
+  const totals = mealTotals(ref);
+  const intake = Math.max(0, dailyBurn(p) - p.deficitTarget);
+  return MEALS.map(({ value, label }) => {
+    const past = totals[value];
+    return past > 0
+      ? { meal: value, label, kcal: past, fromHistory: true, refKey }
+      : { meal: value, label, kcal: round50(intake * SPLIT[value]), fromHistory: false, refKey };
+  });
+}
+
+/** Workouts from the most recent day with any logged, else sensible defaults. */
+export function suggestedWorkouts(days: Days, todayKey: string) {
+  for (let i = 1; i <= 7; i++) {
+    const d = days[addDays(todayKey, -i)];
+    const ex = (d?.entries ?? []).filter((e) => e.kind === 'exercise');
+    if (ex.length) {
+      const seen = new Set<string>();
+      return ex
+        .map((e) => ({ label: e.label || 'Workout', kcal: e.kcal }))
+        .filter((w) => (seen.has(`${w.label}|${w.kcal}`) ? false : (seen.add(`${w.label}|${w.kcal}`), true)))
+        .slice(0, 4)
+        .map((w) => ({ ...w, fromHistory: true }));
+    }
+  }
+  return [
+    { label: 'Walk 30m', kcal: 120, fromHistory: false },
+    { label: 'Run 30m', kcal: 300, fromHistory: false },
+    { label: 'Lift', kcal: 200, fromHistory: false },
+  ];
 }

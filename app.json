@@ -8,16 +8,14 @@
     "scheme": "caloriecountdown",
     "userInterfaceStyle": "dark",
     "ios": {
-      "icon": "./assets/expo.icon",
+      "icon": "./assets/images/icon.png",
       "bundleIdentifier": "com.caloriecountdown.app",
       "supportsTablet": false
     },
     "android": {
       "adaptiveIcon": {
         "backgroundColor": "#08110C",
-        "foregroundImage": "./assets/images/android-icon-foreground.png",
-        "backgroundImage": "./assets/images/android-icon-background.png",
-        "monochromeImage": "./assets/images/android-icon-monochrome.png"
+        "foregroundImage": "./assets/images/android-icon-foreground.png"
       },
       "predictiveBackGestureEnabled": false,
       "package": "com.caloriecountdown.app"
@@ -34,7 +32,7 @@
         {
           "backgroundColor": "#08110C",
           "image": "./assets/images/splash-icon.png",
-          "imageWidth": 76
+          "imageWidth": 160
         }
       ],
       "expo-sqlite"

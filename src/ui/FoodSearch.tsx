@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, Text, TextInput, View } from 'react-native';
 
+import type { Meal } from '@/core/clock';
 import { kcalFor, searchPackaged, searchUsda, type Food } from '@/data/foods';
 import { useStore } from '@/data/store';
 
@@ -8,6 +9,7 @@ import { Button } from './Button';
 import { C, fmt, s } from './theme';
 
 const QTY = [0.5, 1, 1.5, 2, 3];
+const MEAL_NAMES = new Set(['Breakfast', 'Lunch', 'Dinner', 'Snack', 'Food']);
 
 /** Recent foods: distinct labelled food entries, newest first. */
 function useRecents() {
@@ -15,7 +17,7 @@ function useRecents() {
   return useMemo(() => {
     const seen = new Set<string>();
     const out: { label: string; kcal: number }[] = [];
-    const all = Object.values(days).flatMap((d) => d.entries).filter((e) => e.kind === 'food' && e.label);
+    const all = Object.values(days).flatMap((d) => d.entries).filter((e) => e.kind === 'food' && e.label && !MEAL_NAMES.has(e.label));
     all.sort((a, b) => b.at - a.at);
     for (const e of all) {
       const k = `${e.label}|${e.kcal}`;
@@ -28,7 +30,7 @@ function useRecents() {
   }, [days]);
 }
 
-function Picker({ food, onDone }: { food: Food; onDone: () => void }) {
+function Picker({ food, meal, onDone }: { food: Food; meal: Meal; onDone: () => void }) {
   const { addEntry } = useStore();
   const [pi, setPi] = useState(0);
   const [qty, setQty] = useState(1);
@@ -56,7 +58,7 @@ function Picker({ food, onDone }: { food: Food; onDone: () => void }) {
         label={`Add ${fmt(kcal)} kcal`}
         primary
         onPress={() => {
-          addEntry('food', kcal, `${food.name}${qty === 1 ? '' : ` ×${qty}`}, ${portion.label}`.slice(0, 120));
+          addEntry('food', kcal, `${food.name}${qty === 1 ? '' : ` ×${qty}`}, ${portion.label}`.slice(0, 120), meal);
           onDone();
         }}
       />
@@ -64,7 +66,7 @@ function Picker({ food, onDone }: { food: Food; onDone: () => void }) {
   );
 }
 
-function Row({ food, open, onToggle, onDone }: { food: Food; open: boolean; onToggle: () => void; onDone: () => void }) {
+function Row({ food, meal, open, onToggle, onDone }: { food: Food; meal: Meal; open: boolean; onToggle: () => void; onDone: () => void }) {
   const p = food.portions[0];
   return (
     <View style={{ borderBottomWidth: 1, borderBottomColor: C.line, paddingVertical: 8 }}>
@@ -77,12 +79,12 @@ function Row({ food, open, onToggle, onDone }: { food: Food; open: boolean; onTo
         </View>
         <Text style={{ color: C.coral, fontSize: 22 }}>{open ? '−' : '+'}</Text>
       </Pressable>
-      {open && <Picker food={food} onDone={onDone} />}
+      {open && <Picker food={food} meal={meal} onDone={onDone} />}
     </View>
   );
 }
 
-export function FoodSearch() {
+export function FoodSearch({ meal }: { meal: Meal }) {
   const { addEntry } = useStore();
   const recents = useRecents();
   const [q, setQ] = useState('');
@@ -138,7 +140,7 @@ export function FoodSearch() {
           <Text style={s.dim}>Recent</Text>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
             {recents.map((r) => (
-              <Pressable key={r.label + r.kcal} onPress={() => { addEntry('food', r.kcal, r.label); done(r.label); }} accessibilityRole="button"
+              <Pressable key={r.label + r.kcal} onPress={() => { addEntry('food', r.kcal, r.label, meal); done(r.label); }} accessibilityRole="button"
                 style={{ borderWidth: 1, borderColor: C.line, borderRadius: 12, paddingHorizontal: 10, paddingVertical: 6, maxWidth: '100%' }}>
                 <Text style={{ color: C.ink, fontSize: 14 }} numberOfLines={1}>{r.label}</Text>
                 <Text style={{ color: C.coral, fontSize: 13 }}>+{fmt(r.kcal)}</Text>
@@ -150,11 +152,11 @@ export function FoodSearch() {
 
       {usda.length > 0 && <Text style={[s.dim, { marginTop: 4 }]}>Foods (USDA)</Text>}
       {usda.map((f) => (
-        <Row key={f.key} food={f} open={open === f.key} onToggle={() => setOpen(open === f.key ? null : f.key)} onDone={() => done(f.name)} />
+        <Row key={f.key} food={f} meal={meal} open={open === f.key} onToggle={() => setOpen(open === f.key ? null : f.key)} onDone={() => done(f.name)} />
       ))}
       {packaged.length > 0 && <Text style={[s.dim, { marginTop: 8 }]}>Packaged foods (Open Food Facts, crowdsourced)</Text>}
       {packaged.map((f) => (
-        <Row key={f.key} food={f} open={open === f.key} onToggle={() => setOpen(open === f.key ? null : f.key)} onDone={() => done(f.name)} />
+        <Row key={f.key} food={f} meal={meal} open={open === f.key} onToggle={() => setOpen(open === f.key ? null : f.key)} onDone={() => done(f.name)} />
       ))}
     </View>
   );

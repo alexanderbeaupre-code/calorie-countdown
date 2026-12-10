@@ -8,7 +8,7 @@
 import type { Session } from '@supabase/supabase-js';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
-import { dayKey, type Days, type Entry, type Profile } from '@/core/clock';
+import { dayKey, mealForTime, type Days, type Entry, type Meal, type Profile } from '@/core/clock';
 import { storage } from '@/lib/local-storage';
 import { supabase } from '@/lib/supabase';
 
@@ -19,15 +19,21 @@ const KEY = 'calorie-countdown:v1';
 const OLD_KEY = 'countdown-calorie:v1'; // name before the rename; read once and migrated
 const empty: Saved = { v: 1, profile: null, days: {}, mode: 'today' };
 
-function load(): Saved {
+function parse(raw: string | null | undefined): Saved | null {
+  if (!raw) return null;
   try {
-    const raw = storage?.getItem(KEY) ?? storage?.getItem(OLD_KEY);
-    if (!raw) return empty;
     const s = JSON.parse(raw) as Saved;
-    return s.v === 1 ? { ...empty, ...s } : empty;
+    return s.v === 1 ? { ...empty, ...s } : null;
   } catch {
-    return empty;
+    return null;
   }
+}
+
+function load(): Saved {
+  const cur = parse(storage?.getItem(KEY));
+  if (cur?.profile) return cur;
+  // Data saved before the rename lives under the old key
+  return parse(storage?.getItem(OLD_KEY)) ?? cur ?? empty;
 }
 
 const uid = () => (globalThis.crypto?.randomUUID ? globalThis.crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`);
@@ -51,7 +57,7 @@ async function pull(userId: string): Promise<Saved | null> {
   if (!supabase) return null;
   const [p, e, w] = await Promise.all([
     supabase.from('profiles').select('*').eq('user_id', userId).maybeSingle(),
-    supabase.from('entries').select('id,day,kind,kcal,label,logged_at').eq('user_id', userId),
+    supabase.from('entries').select('id,day,kind,kcal,label,logged_at,meal').eq('user_id', userId),
     supabase.from('weigh_ins').select('day,weight_lb').eq('user_id', userId),
   ]);
   if (p.error || e.error || w.error) throw p.error ?? e.error ?? w.error;
@@ -59,7 +65,7 @@ async function pull(userId: string): Promise<Saved | null> {
   const days: Days = {};
   const day = (k: string) => (days[k] ??= { entries: [] });
   for (const r of e.data ?? []) {
-    day(r.day).entries.push({ id: r.id, kind: r.kind, kcal: r.kcal, label: r.label, at: new Date(r.logged_at).getTime() });
+    day(r.day).entries.push({ id: r.id, kind: r.kind, kcal: r.kcal, label: r.label, at: new Date(r.logged_at).getTime(), meal: r.meal ?? undefined });
   }
   for (const r of w.data ?? []) day(r.day).weightLb = Number(r.weight_lb);
   return { v: 1, profile: fromRow(p.data as ProfileRow), days, mode: (p.data as ProfileRow).clock_mode };
@@ -69,7 +75,7 @@ async function pushAll(userId: string, s: Saved) {
   if (!supabase || !s.profile) return;
   await supabase.from('profiles').upsert(toRow(userId, s.profile, s.mode));
   const entries = Object.entries(s.days).flatMap(([day, d]) =>
-    d.entries.map((e) => ({ id: e.id, user_id: userId, day, kind: e.kind, kcal: e.kcal, label: e.label, logged_at: new Date(e.at).toISOString() })),
+    d.entries.map((e) => ({ id: e.id, user_id: userId, day, kind: e.kind, kcal: e.kcal, label: e.label, logged_at: new Date(e.at).toISOString(), meal: e.meal ?? null })),
   );
   if (entries.length) await supabase.from('entries').upsert(entries);
   const weighs = Object.entries(s.days)
@@ -85,7 +91,7 @@ type Store = Saved & {
   syncError: string | null;
   saveProfile: (p: Profile) => void;
   setMode: (m: ClockMode) => void;
-  addEntry: (kind: Entry['kind'], kcal: number, label?: string) => void;
+  addEntry: (kind: Entry['kind'], kcal: number, label?: string, meal?: Meal) => void;
   undoLast: () => void;
   setWeight: (lb: number) => void;
   applyBurn: (kcal: number | null) => void;
@@ -166,16 +172,17 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         setState((s) => ({ ...s, mode }));
         remote((id) => supabase!.from('profiles').update({ clock_mode: mode }).eq('user_id', id));
       },
-      addEntry: (kind, kcal, label = '') => {
+      addEntry: (kind, kcal, label = '', meal) => {
         if (!(kcal > 0)) return;
         const k = today();
         const e: Entry = { id: uid(), kind, kcal: Math.round(kcal), label: label.trim().slice(0, 120), at: Date.now() };
+        if (kind === 'food') e.meal = meal ?? mealForTime(new Date());
         setState((s) => {
           const d = s.days[k] ?? { entries: [] };
           return { ...s, days: { ...s.days, [k]: { ...d, entries: [...d.entries, e] } } };
         });
         remote((id) =>
-          supabase!.from('entries').insert({ id: e.id, user_id: id, day: k, kind, kcal: e.kcal, label: e.label, logged_at: new Date(e.at).toISOString() }),
+          supabase!.from('entries').insert({ id: e.id, user_id: id, day: k, kind, kcal: e.kcal, label: e.label, logged_at: new Date(e.at).toISOString(), meal: e.meal ?? null }),
         );
       },
       undoLast: () => {

@@ -67,3 +67,21 @@ test('calibration recovers a real burn lower than the formula', () => {
   assert.ok(c, 'calibration available');
   assert.ok(Math.abs(c.realBurn - 2300) <= 60, `got ${c.realBurn}`);
 });
+
+test('meal suggestions follow the last logged day, else split the planned intake', async () => {
+  const { suggestedMeals, mealForTime } = await import('../src/core/clock.ts');
+  const today = '2026-12-10';
+  const fresh = suggestedMeals(P, {}, today);
+  assert.deepEqual(fresh.map((m) => m.kcal), [400, 600, 500, 150]); // intake 1,658 split 25/35/30/10, rounded to 50
+  const days: Days = { '2026-12-09': { entries: [
+    { id: 'a', kind: 'food', kcal: 420, label: 'Eggs', at: 0, meal: 'breakfast' },
+    { id: 'b', kind: 'food', kcal: 300, label: 'Wrap', at: 0, meal: 'lunch' },
+    { id: 'c', kind: 'food', kcal: 350, label: 'Salad', at: 0, meal: 'lunch' },
+  ] } };
+  const s = suggestedMeals(P, days, today);
+  assert.equal(s[0].kcal, 420);
+  assert.equal(s[1].kcal, 650); // lunch totals add up
+  assert.equal(s[2].fromHistory, false); // no dinner yesterday → default
+  assert.equal(mealForTime(new Date(2026, 11, 10, 8)), 'breakfast');
+  assert.equal(mealForTime(new Date(2026, 11, 10, 22)), 'snack');
+});
