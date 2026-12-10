@@ -85,3 +85,31 @@ test('meal suggestions follow the last logged day, else split the planned intake
   assert.equal(mealForTime(new Date(2026, 11, 10, 8)), 'breakfast');
   assert.equal(mealForTime(new Date(2026, 11, 10, 22)), 'snack');
 });
+
+test('day start hour: before it, the previous day continues', async () => {
+  const { dayFraction, kitchen, logicalDayKey, todayClock } = await import('../src/core/clock.ts');
+  const lateNight = new Date(2026, 11, 11, 1, 30); // Dec 11, 1:30am
+  assert.equal(logicalDayKey(lateNight, 0), '2026-12-11');
+  assert.equal(logicalDayKey(lateNight, 4), '2026-12-10');
+  assert.equal(logicalDayKey(new Date(2026, 11, 11, 4, 0), 4), '2026-12-11');
+  // 1:30am with a 4am start is 21.5 hours into a 24-hour day
+  assert.ok(Math.abs(dayFraction(lateNight, 4) - 21.5 / 24) < 1e-9);
+  const p = { ...P, dayStartHour: 4 };
+  assert.ok(Math.abs(todayClock(p, undefined, lateNight).frac - 21.5 / 24) < 1e-9);
+  // Kitchen closing at 8pm, day starting at 4am
+  const k = kitchen({ dayStartHour: 4, kitchenClose: 20 * 60 }, new Date(2026, 11, 10, 18, 0))!;
+  assert.equal(k.open, true);
+  assert.equal(k.msLeft, 2 * 3600e3);
+  assert.equal(k.closeAt.getHours(), 20);
+  const after = kitchen({ dayStartHour: 4, kitchenClose: 20 * 60 }, lateNight)!;
+  assert.equal(after.open, false);
+  assert.equal(after.nextStart.getHours(), 4);
+  assert.equal(kitchen({ dayStartHour: 0, kitchenClose: null }, lateNight), null);
+});
+
+test('end-of-day projection if nothing more is eaten', () => {
+  const noon = new Date(2026, 11, 10, 12, 0);
+  const t = todayClock(P, { entries: [food(800)] }, noon);
+  // start 300, burn 1958/day, ate 800: end = 300 - 1958 + 800
+  assert.ok(Math.abs(t.endIfDone - (300 - 1958 + 800)) < 1e-6);
+});

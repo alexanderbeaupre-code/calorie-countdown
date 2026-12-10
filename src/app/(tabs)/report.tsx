@@ -4,7 +4,7 @@ import { Platform, Pressable, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Svg, { Circle, G, Path, Text as SvgText } from 'react-native-svg';
 
-import { addDays, dailyBurn, dayKey, eaten, exercised, parseKey } from '@/core/clock';
+import { addDays, dailyBurn, todayKey, eaten, exercised, parseKey } from '@/core/clock';
 import { dayNutrition, fmtAmount, macroSplit, NUTRIENTS, targets, type Group } from '@/core/nutrients';
 import { useStore } from '@/data/store';
 import { Button } from '@/ui/Button';
@@ -88,7 +88,7 @@ function MacroPie({ split }: { split: { protein: number; carbs: number; fat: num
 export default function ReportScreen() {
   useThemeMode(); // re-render on light/dark switch
   const { profile, days } = useStore();
-  const todayK = dayKey(new Date());
+  const todayK = todayKey(profile);
   const [day, setDay] = useState(todayK);
 
   if (!profile) {

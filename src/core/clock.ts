@@ -24,6 +24,8 @@ export type Profile = {
   activity: number; // multiplier, 1.2–1.725
   deficitTarget: number; // kcal per day the daily clock starts at
   burnOverride: number | null; // calibrated daily burn, replaces the formula when set
+  dayStartHour?: number; // the clock resets at this hour (0 = midnight, up to 6am)
+  kitchenClose?: number | null; // stop-eating time, minutes after midnight; null = off
 };
 
 /** Built-in meals are breakfast, lunch, dinner and snack; users can add their own (e.g. "dessert"). */
@@ -87,13 +89,38 @@ export const addDays = (k: string, n: number) => {
 };
 export const daysBetween = (a: string, b: string) => Math.round((parseKey(b).getTime() - parseKey(a).getTime()) / DAY_MS);
 
-/** Fraction of the local day that has passed at `now` (0–1). */
-export function dayFraction(now: Date): number {
-  const mid = new Date(now);
-  mid.setHours(0, 0, 0, 0);
-  const next = new Date(mid);
+/** When the clock's day containing `now` began, for a day that starts at `startHour` (local time). */
+export function dayStart(now: Date, startHour = 0): Date {
+  const start = new Date(now);
+  start.setHours(startHour, 0, 0, 0);
+  if (start.getTime() > now.getTime()) start.setDate(start.getDate() - 1);
+  return start;
+}
+
+/** The day (YYYY-MM-DD) that `now` belongs to: before the start hour still counts as the previous date. */
+export const logicalDayKey = (now: Date, startHour = 0) => dayKey(dayStart(now, startHour));
+
+/** Today's key for this profile's day start. */
+export const todayKey = (p: Pick<Profile, 'dayStartHour'> | null | undefined, now = new Date()) => logicalDayKey(now, p?.dayStartHour ?? 0);
+
+/** Fraction of the clock's day that has passed at `now` (0–1). */
+export function dayFraction(now: Date, startHour = 0): number {
+  const start = dayStart(now, startHour);
+  const next = new Date(start);
   next.setDate(next.getDate() + 1); // handles 23/25-hour DST days
-  return (now.getTime() - mid.getTime()) / (next.getTime() - mid.getTime());
+  return (now.getTime() - start.getTime()) / (next.getTime() - start.getTime());
+}
+
+/** Stop-eating time for the day containing `now`, or null when not set. */
+export function kitchen(p: Pick<Profile, 'dayStartHour' | 'kitchenClose'>, now: Date) {
+  if (p.kitchenClose == null) return null;
+  const startHour = p.dayStartHour ?? 0;
+  const start = dayStart(now, startHour);
+  const closeAt = new Date(start);
+  closeAt.setMinutes(closeAt.getMinutes() + ((p.kitchenClose - startHour * 60 + 1440) % 1440));
+  const next = new Date(start);
+  next.setDate(next.getDate() + 1);
+  return { closeAt, nextStart: next, open: now.getTime() < closeAt.getTime(), msLeft: Math.max(0, closeAt.getTime() - now.getTime()) };
 }
 
 /* ---------------- energy ---------------- */
@@ -146,12 +173,14 @@ export const hasFood = (d?: DayLog) => !!d && d.entries.some((e) => e.kind === '
  */
 export function todayClock(p: Profile, today: DayLog | undefined, now: Date) {
   const burn = dailyBurn(p);
-  const frac = dayFraction(now);
+  const frac = dayFraction(now, p.dayStartHour ?? 0);
   const value = p.deficitTarget - burn * frac + eaten(today) - exercised(today);
   const burnLeft = burn * (1 - frac);
   /** How much more can be eaten today and still finish at zero. */
   const roomToEat = burnLeft - value;
-  return { value, frac, burnLeft, roomToEat, perSecond: burn / 86400 };
+  /** Where the clock ends the day if nothing more is eaten or logged. */
+  const endIfDone = value - burnLeft;
+  return { value, frac, burnLeft, roomToEat, endIfDone, perSecond: burn / 86400 };
 }
 
 /** Final clock number of a finished day, from what was logged. Null if no food was logged. */
@@ -225,7 +254,7 @@ export function calibrateBurn(days: Days, todayKey: string, window = 28) {
  * target otherwise) and today's deficit so far.
  */
 export function overallClock(p: Profile, days: Days, now: Date) {
-  const tk = dayKey(now);
+  const tk = todayKey(p, now);
   const trend = trendWeights(days);
   const weighKeys = Object.keys(days)
     .filter((k) => days[k].weightLb)

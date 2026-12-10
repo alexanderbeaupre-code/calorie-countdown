@@ -8,7 +8,7 @@
 import type { Session } from '@supabase/supabase-js';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
-import { dayKey, mealForTime, mealId, MEALS, type Days, type Entry, type Favorite, type Meal, type MealDef, type Profile, type Recipe } from '@/core/clock';
+import { mealForTime, mealId, MEALS, todayKey, type Days, type Entry, type Favorite, type Meal, type MealDef, type Profile, type Recipe } from '@/core/clock';
 import { addNutrients, cleanNutrients, type Nutrients } from '@/core/nutrients';
 import { customFood, recordUse, type Food, type UsedFood } from '@/data/foods';
 import { storage } from '@/lib/local-storage';
@@ -55,15 +55,18 @@ const uid = () => (globalThis.crypto?.randomUUID ? globalThis.crypto.randomUUID(
 type ProfileRow = {
   user_id: string; weight_lb: number; goal_lb: number; height_in: number; age: number; sex: 'm' | 'f';
   activity: number; deficit_target: number; burn_override: number | null; clock_mode: ClockMode;
+  day_start_hour?: number; kitchen_close?: number | null;
   favorites?: Favorite[]; recipes?: Recipe[]; history?: UsedFood[]; meals?: MealDef[];
 };
 const toRow = (userId: string, p: Profile, mode: ClockMode): ProfileRow => ({
   user_id: userId, weight_lb: p.weightLb, goal_lb: p.goalLb, height_in: p.heightIn, age: p.age, sex: p.sex,
   activity: p.activity, deficit_target: p.deficitTarget, burn_override: p.burnOverride, clock_mode: mode,
+  day_start_hour: p.dayStartHour ?? 0, kitchen_close: p.kitchenClose ?? null,
 });
 const fromRow = (r: ProfileRow): Profile => ({
   weightLb: Number(r.weight_lb), goalLb: Number(r.goal_lb), heightIn: Number(r.height_in), age: r.age, sex: r.sex,
   activity: Number(r.activity), deficitTarget: r.deficit_target, burnOverride: r.burn_override,
+  dayStartHour: r.day_start_hour ?? 0, kitchenClose: r.kitchen_close ?? null,
 });
 
 async function pull(userId: string): Promise<Saved | null> {
@@ -125,6 +128,8 @@ type Store = Saved & {
   addMeal: (label: string) => Meal | null;
   removeMeal: (id: Meal) => void;
   setTheme: (t: ThemeMode) => void;
+  /** Change when the day starts and when the kitchen closes (saved immediately). */
+  setSchedule: (patch: { dayStartHour?: number; kitchenClose?: number | null }) => void;
   setWeight: (lb: number) => void;
   applyBurn: (kcal: number | null) => void;
   signOut: () => Promise<void>;
@@ -194,7 +199,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   );
 
   const store = useMemo<Store>(() => {
-    const today = () => dayKey(new Date());
+    const today = () => todayKey(stateRef.current.profile);
     const api: Store = {
       ...state,
       session,
@@ -274,6 +279,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         return value;
       },
       removeMeal: (mid) => setLists({ meals: stateRef.current.meals.filter((m) => m.value !== mid) }),
+      setSchedule: (patch) => {
+        if (!stateRef.current.profile) return;
+        setState((s) => ({ ...s, profile: s.profile && { ...s.profile, ...patch } }));
+        const row: Record<string, number | null> = {};
+        if (patch.dayStartHour !== undefined) row.day_start_hour = patch.dayStartHour;
+        if (patch.kitchenClose !== undefined) row.kitchen_close = patch.kitchenClose;
+        remote((id) => supabase!.from('profiles').update(row).eq('user_id', id));
+      },
       setTheme: (theme) => setState((s) => ({ ...s, theme })),
       removeRecipe: (rid) => setLists({ recipes: stateRef.current.recipes.filter((r) => r.id !== rid) }),
       logRecipe: (r, meal) => {

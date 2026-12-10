@@ -1,13 +1,13 @@
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { Platform, ScrollView, Text, TextInput, View } from 'react-native';
+import { Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { checkProfile, formulaBurn, KCAL_PER_LB, type Profile, type Sex } from '@/core/clock';
 import { useStore } from '@/data/store';
 import { supabase } from '@/lib/supabase';
 import { Button, Segmented } from '@/ui/Button';
-import { C, fmt, s, useThemeMode } from '@/ui/theme';
+import { C, fmt, hov, s, useThemeMode } from '@/ui/theme';
 
 const ACTIVITY = [
   { value: '1.2', label: 'Desk job, little exercise' },
@@ -21,6 +21,23 @@ function Field({ label, value, onChange, kb = 'decimal-pad' }: { label: string; 
     <View style={{ flex: 1, minWidth: 140, gap: 4 }}>
       <Text style={s.dim}>{label}</Text>
       <TextInput value={value} onChangeText={onChange} keyboardType={kb} style={s.input} accessibilityLabel={label} />
+    </View>
+  );
+}
+
+function Chips({ value, options, onChange }: { value: number; options: { value: number; label: string }[]; onChange: (v: number) => void }) {
+  return (
+    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+      {options.map((o) => {
+        const on = o.value === value;
+        return (
+          <Pressable key={o.value} onPress={() => onChange(o.value)} accessibilityRole="radio" accessibilityState={{ selected: on }}
+            style={(st) => ({ minHeight: 40, paddingHorizontal: 12, borderRadius: 10, borderWidth: 1, justifyContent: 'center',
+              borderColor: on || hov(st) ? C.glow : C.line, backgroundColor: on ? C.glowSoft : C.panel })}>
+            <Text style={{ color: on ? C.glow : C.ink, fontSize: 14, fontWeight: on ? '600' : '400' }}>{o.label}</Text>
+          </Pressable>
+        );
+      })}
     </View>
   );
 }
@@ -44,6 +61,7 @@ export default function SettingsScreen() {
   const draft: Profile = {
     weightLb: Number(f.w), goalLb: Number(f.g), heightIn: Number(f.ft) * 12 + (Number(f.inch) || 0), age: Number(f.age), sex: f.sex,
     activity: Number(f.act), deficitTarget: Math.round(Number(f.t)), burnOverride: p?.burnOverride ?? null,
+    dayStartHour: p?.dayStartHour ?? 0, kitchenClose: p?.kitchenClose ?? null,
   };
   const c = checkProfile(draft);
   const [saved, setSaved] = useState('');
@@ -57,6 +75,26 @@ export default function SettingsScreen() {
           <Text style={s.body}>Appearance</Text>
           <Segmented value={store.theme} onChange={store.setTheme} options={[{ value: 'dark', label: 'Dark' }, { value: 'light', label: 'Light' }]} />
         </View>
+
+        {p && (
+          <>
+            <Text style={s.h2}>Your day</Text>
+            <Text style={s.body}>Day starts at</Text>
+            <Text style={[s.dim, { marginBottom: 8 }]}>When the clock resets. Pick a later hour if you often eat after midnight, so a late snack counts toward the right day.</Text>
+            <Chips
+              value={p.dayStartHour ?? 0}
+              options={[0, 1, 2, 3, 4, 5, 6].map((h) => ({ value: h, label: h === 0 ? 'Midnight' : `${h}am` }))}
+              onChange={(h) => store.setSchedule({ dayStartHour: h })}
+            />
+            <Text style={[s.body, { marginTop: 18 }]}>Kitchen closes at</Text>
+            <Text style={[s.dim, { marginBottom: 8 }]}>Your stop-eating time. The clock counts down to it, then shows where you’ll finish the day.</Text>
+            <Chips
+              value={p.kitchenClose ?? -1}
+              options={[{ value: -1, label: 'Off' }, ...[18, 19, 20, 21, 22, 23].map((h) => ({ value: h * 60, label: `${h - 12}pm` }))]}
+              onChange={(v) => store.setSchedule({ kitchenClose: v < 0 ? null : v })}
+            />
+          </>
+        )}
 
         <Text style={s.h2}>Your stats</Text>
         <View style={[s.row, { flexWrap: 'wrap', alignItems: 'flex-end' }]}>

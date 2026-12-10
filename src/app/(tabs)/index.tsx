@@ -4,7 +4,7 @@ import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import {
-  dailyBurn, dayKey, mealForTime, mealLabel, mealTotals, overallClock, todayClock,
+  dailyBurn, dayStart, kitchen, mealForTime, mealLabel, mealTotals, overallClock, todayClock, todayKey,
   type Days, type Meal, type Profile,
 } from '@/core/clock';
 import { useStore } from '@/data/store';
@@ -12,7 +12,7 @@ import { Button, Segmented } from '@/ui/Button';
 import { FoodSearch } from '@/ui/FoodSearch';
 import { LogList } from '@/ui/LogList';
 import { MealTabs } from '@/ui/MealTabs';
-import { C, F, fmt, hov, s, useThemeMode } from '@/ui/theme';
+import { C, F, fmt, hov, s, signed, useThemeMode } from '@/ui/theme';
 
 /** Re-renders `fps` times a second so the digits tick. Kept in a small component so the rest of the screen doesn't. */
 function useNow(fps: number) {
@@ -51,6 +51,25 @@ function Stat({ value, label }: { value: string; label: string }) {
   );
 }
 
+/** "8pm", "8:30pm" */
+function clockTime(d: Date) {
+  const h = d.getHours();
+  const m = d.getMinutes();
+  return `${h % 12 || 12}${m ? `:${String(m).padStart(2, '0')}` : ''}${h < 12 ? 'am' : 'pm'}`;
+}
+/** "2h 14m", "45m" */
+function hm(ms: number) {
+  const mins = Math.ceil(ms / 60000);
+  const h = Math.floor(mins / 60);
+  return h ? `${h}h ${mins % 60}m` : `${mins}m`;
+}
+/** When the next day starts (the reset), for messages. */
+function dayStartAt(p: Profile, now: Date) {
+  const next = dayStart(now, p.dayStartHour ?? 0);
+  next.setDate(next.getDate() + 1);
+  return next;
+}
+
 function Clock({ profile, days, mode }: { profile: Profile; days: Days; mode: 'today' | 'overall' }) {
   const now = useNow(20);
   if (mode === 'overall') {
@@ -75,20 +94,33 @@ function Clock({ profile, days, mode }: { profile: Profile; days: Days; mode: 't
       </>
     );
   }
-  const t = todayClock(profile, days[dayKey(now)], now);
+  const t = todayClock(profile, days[todayKey(profile, now)], now);
   const beyond = t.value <= 0;
   const room = t.roomToEat;
+  const k = kitchen(profile, now);
+  const closed = !!k && !k.open;
   return (
     <>
       <Text style={[s.dim, { textAlign: 'center' }]}>today’s deficit countdown</Text>
       <Digits value={t.value} color={beyond ? C.gold : C.glow} />
-      <Text style={[s.body, { textAlign: 'center', fontWeight: '600', color: room > 0 ? (beyond ? C.gold : C.ink) : C.coral }]}>
-        {room > 0
-          ? `Eat ${fmt(room)} or less for the rest of today and you finish at zero or beyond.`
-          : `Even eating nothing more, you’d finish ${fmt(-room)} short of zero tonight.`}
-      </Text>
+      {closed ? (
+        <Text style={[s.body, { textAlign: 'center', fontWeight: '600', color: t.endIfDone <= 0 ? C.gold : C.coral }]}>
+          Kitchen closed. You’ll finish at {signed(Math.round(t.endIfDone))} by {clockTime(k.nextStart)}.
+        </Text>
+      ) : (
+        <Text style={[s.body, { textAlign: 'center', fontWeight: '600', color: room > 0 ? (beyond ? C.gold : C.ink) : C.coral }]}>
+          {room > 0
+            ? `Eat ${fmt(room)} or less ${k ? `before ${clockTime(k.closeAt)}` : 'for the rest of today'} and you finish at zero or beyond.`
+            : `Even eating nothing more, you’d finish ${fmt(-room)} short of zero ${profile.dayStartHour ? `by ${clockTime(dayStartAt(profile, now))}` : 'tonight'}.`}
+        </Text>
+      )}
+      {k && !closed && (
+        <Text style={[s.dim, { textAlign: 'center', color: C.coral, marginTop: 4, fontVariant: ['tabular-nums'] }]}>
+          Kitchen closes in {hm(k.msLeft)}
+        </Text>
+      )}
       <View style={[s.row, { marginTop: 14 }]}>
-        <Stat value={room > 0 ? fmt(room) : '0'} label="you can still eat" />
+        <Stat value={closed ? 'closed' : room > 0 ? fmt(room) : '0'} label={closed ? 'kitchen' : 'you can still eat'} />
         <Stat value={fmt(profile.deficitTarget)} label="deficit target" />
         <Stat value={fmt(dailyBurn(profile))} label="daily burn" />
       </View>
@@ -131,7 +163,7 @@ export default function ClockScreen() {
   const [w, setW] = useState('');
   const [note, setNote] = useState('');
   const [meal, setMeal] = useState<Meal>(() => mealForTime(new Date()));
-  const todayK = dayKey(new Date());
+  const todayK = todayKey(profile);
   const today = days[todayK];
 
   if (!profile) {

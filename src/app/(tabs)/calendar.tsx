@@ -3,7 +3,7 @@ import { Pressable, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import {
-  addDays, calibrateBurn, dailyBurn, dayKey, eaten, endOfDayLogged, endOfDayScale, exercised, hasFood, allMeals, mealTotals, parseKey,
+  addDays, calibrateBurn, dailyBurn, dayKey, todayKey, eaten, endOfDayLogged, endOfDayScale, exercised, hasFood, allMeals, mealTotals, parseKey,
   todayClock, trendWeights, type Days, type Profile,
 } from '@/core/clock';
 import { useStore } from '@/data/store';
@@ -38,7 +38,7 @@ export default function CalendarScreen() {
   useThemeMode(); // re-render on light/dark switch
   const { profile, days, applyBurn, meals } = useStore();
   const now = new Date();
-  const todayK = dayKey(now);
+  const todayK = todayKey(profile, now);
   const [month, setMonth] = useState(() => new Date(now.getFullYear(), now.getMonth(), 1));
   const [view, setView] = useState<View_>('logged');
   const [sel, setSel] = useState(todayK);
