@@ -1,11 +1,11 @@
 import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { ScrollView, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import {
   dailyBurn, dayKey, MEALS, mealForTime, mealLabel, mealOf, overallClock, todayClock,
-  type Days, type Meal, type Profile,
+  type Days, type Entry, type Meal, type Profile,
 } from '@/core/clock';
 import { useStore } from '@/data/store';
 import { Button, Segmented } from '@/ui/Button';
@@ -123,6 +123,28 @@ function CustomRow({ placeholder, color, buttonLabel, onSubmit }: { placeholder:
   );
 }
 
+function LogGroup({ title, sign, total, items }: { title: string; sign: string; total: number; items: Entry[] }) {
+  return (
+    <View style={{ marginTop: 12 }}>
+      <View style={[s.row, { justifyContent: 'space-between' }]}>
+        <Text style={[s.dim, { fontWeight: '700', color: C.ink }]}>{title}</Text>
+        <Text style={[s.dim, { fontVariant: ['tabular-nums'] }]}>{sign}{fmt(total)}</Text>
+      </View>
+      {items.map((e) => (
+        <View key={e.id} style={[s.row, { justifyContent: 'space-between', paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: C.line }]}>
+          <View style={{ flex: 1 }}>
+            <Text style={s.body} numberOfLines={2}>{e.label || (e.kind === 'food' ? 'Food' : 'Workout')}</Text>
+            <Text style={s.dim}>{new Date(e.at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}</Text>
+          </View>
+          <Text style={{ color: e.kind === 'food' ? C.coral : C.glow, fontSize: 16, fontVariant: ['tabular-nums'] }}>
+            {sign}{fmt(e.kcal)}
+          </Text>
+        </View>
+      ))}
+    </View>
+  );
+}
+
 export default function ClockScreen() {
   const { profile, days, mode, setMode, setWeight, undoLast, addEntry } = useStore();
   const [w, setW] = useState('');
@@ -164,16 +186,21 @@ export default function ClockScreen() {
           <Clock profile={profile} days={days} mode={mode} />
         </View>
 
-        <Text style={s.h2}>Eat (adds to the clock)</Text>
+        <View style={[s.row, { justifyContent: 'space-between' }]}>
+          <Text style={s.h2}>Eat (adds to the clock)</Text>
+          {items.length > 0 && <Button label="Undo last" onPress={undoLast} style={{ minHeight: 36, marginTop: 14 }} />}
+        </View>
         <View style={[s.row, { marginBottom: 8, flexWrap: 'wrap' }]}>
           <Text style={s.dim}>Adding to</Text>
           <Segmented value={meal} onChange={setMeal} options={MEALS} />
         </View>
         <FoodSearch meal={meal} />
         <CustomRow placeholder="What (optional)" color={C.coral} buttonLabel="Add" onSubmit={(k, l) => addEntry('food', k, l || mealLabel(meal), meal)} />
+        {groups.filter((g) => g.key !== 'exercise').map((g) => <LogGroup key={g.key} title={g.title} sign={g.sign} total={g.total} items={g.items} />)}
 
         <Text style={s.h2}>Move (burns it down)</Text>
         <CustomRow placeholder="Workout (optional)" color={C.glow} buttonLabel="Log" onSubmit={(k, l) => addEntry('exercise', k, l || 'Workout')} />
+        {groups.filter((g) => g.key === 'exercise').map((g) => <LogGroup key={g.key} title={g.title} sign={g.sign} total={g.total} items={g.items} />)}
 
         <Text style={s.h2}>Weigh in</Text>
         <View style={s.row}>
@@ -192,34 +219,6 @@ export default function ClockScreen() {
         </View>
         {!!note && <Text style={[s.dim, { marginTop: 6 }]}>{note}</Text>}
 
-        <View style={[s.row, { justifyContent: 'space-between' }]}>
-          <Text style={s.h2}>Today’s log</Text>
-          <Button label="Undo last" onPress={undoLast} disabled={!items.length} style={{ minHeight: 36 }} />
-        </View>
-        {items.length ? (
-          groups.map((g) => (
-            <View key={g.key} style={{ marginTop: 8 }}>
-              <View style={[s.row, { justifyContent: 'space-between' }]}>
-                <Text style={[s.dim, { fontWeight: '700', color: C.ink }]}>{g.title}</Text>
-                <Text style={[s.dim, { fontVariant: ['tabular-nums'] }]}>{g.sign}{fmt(g.total)}</Text>
-              </View>
-              {g.items.map((e) => (
-                <View key={e.id} style={[s.row, { justifyContent: 'space-between', paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: C.line }]}>
-                  <View style={{ flex: 1 }}>
-                    <Text style={s.body} numberOfLines={2}>{e.label || (e.kind === 'food' ? 'Food' : 'Workout')}</Text>
-                    <Text style={s.dim}>{new Date(e.at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}</Text>
-                  </View>
-                  <Text style={{ color: e.kind === 'food' ? C.coral : C.glow, fontSize: 16, fontVariant: ['tabular-nums'] }}>
-                    {e.kind === 'food' ? '+' : '−'}
-                    {fmt(e.kcal)}
-                  </Text>
-                </View>
-              ))}
-            </View>
-          ))
-        ) : (
-          <Text style={s.dim}>Nothing logged yet today.</Text>
-        )}
         {today?.weightLb ? <Text style={[s.dim, { marginTop: 8 }]}>Weigh-in today: {today.weightLb} lb</Text> : null}
       </ScrollView>
     </SafeAreaView>

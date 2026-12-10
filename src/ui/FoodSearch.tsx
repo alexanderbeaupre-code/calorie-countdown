@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, Text, TextInput, View } from 'react-native';
 
 import type { Meal } from '@/core/clock';
@@ -7,27 +7,6 @@ import { useStore } from '@/data/store';
 
 import { Button } from './Button';
 import { C, fmt, s } from './theme';
-
-const MEAL_NAMES = new Set(['Breakfast', 'Lunch', 'Dinner', 'Snack', 'Food']);
-
-/** Recent foods: distinct labelled food entries, newest first. */
-function useRecents() {
-  const { days } = useStore();
-  return useMemo(() => {
-    const seen = new Set<string>();
-    const out: { label: string; kcal: number }[] = [];
-    const all = Object.values(days).flatMap((d) => d.entries).filter((e) => e.kind === 'food' && e.label && !MEAL_NAMES.has(e.label));
-    all.sort((a, b) => b.at - a.at);
-    for (const e of all) {
-      const k = `${e.label}|${e.kcal}`;
-      if (seen.has(k)) continue;
-      seen.add(k);
-      out.push({ label: e.label, kcal: e.kcal });
-      if (out.length >= 8) break;
-    }
-    return out;
-  }, [days]);
-}
 
 function Picker({ food, meal, onDone }: { food: Food; meal: Meal; onDone: () => void }) {
   const { addEntry } = useStore();
@@ -93,8 +72,6 @@ function Row({ food, meal, open, onToggle, onDone }: { food: Food; meal: Meal; o
 }
 
 export function FoodSearch({ meal }: { meal: Meal }) {
-  const { addEntry } = useStore();
-  const recents = useRecents();
   const [q, setQ] = useState('');
   const [usda, setUsda] = useState<Food[]>([]);
   const [packaged, setPackaged] = useState<Food[]>([]);
@@ -142,21 +119,6 @@ export function FoodSearch({ meal }: { meal: Meal }) {
       {!!added && !q && <Text style={[s.dim, { color: C.glow }]}>{added}</Text>}
       {!!err && <Text style={[s.dim, { color: C.coral }]}>{err}</Text>}
       {nothing && <Text style={s.dim}>No matches. Try fewer words, like “chicken breast” instead of “grilled chicken breast with skin”.</Text>}
-
-      {!q && recents.length > 0 && (
-        <View style={{ gap: 6 }}>
-          <Text style={s.dim}>Recent</Text>
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-            {recents.map((r) => (
-              <Pressable key={r.label + r.kcal} onPress={() => { addEntry('food', r.kcal, r.label, meal); done(r.label); }} accessibilityRole="button"
-                style={{ borderWidth: 1, borderColor: C.line, borderRadius: 12, paddingHorizontal: 10, paddingVertical: 6, maxWidth: '100%' }}>
-                <Text style={{ color: C.ink, fontSize: 14 }} numberOfLines={1}>{r.label}</Text>
-                <Text style={{ color: C.coral, fontSize: 13 }}>+{fmt(r.kcal)}</Text>
-              </Pressable>
-            ))}
-          </View>
-        </View>
-      )}
 
       {usda.length > 0 && <Text style={[s.dim, { marginTop: 4 }]}>Foods (USDA)</Text>}
       {usda.map((f) => (
