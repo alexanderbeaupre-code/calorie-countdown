@@ -46,6 +46,10 @@ type OffHit = {
   nutriments?: Record<string, number | string | undefined>;
 };
 
+/** Latin-script text only (drops Japanese, Chinese, Cyrillic, Arabic… entries from the crowdsourced data). */
+const LATIN = /^[\p{Script=Latin}\p{N}\p{P}\p{Zs}\p{S}]+$/u;
+export const isEnglishish = (t: string) => LATIN.test(t);
+
 const brandOf = (b: OffHit['brands']) => {
   const first = Array.isArray(b) ? b[0] : (b ?? '').split(',')[0];
   return (first ?? '').replace(/^[a-z]{2}:/, '').trim();
@@ -55,7 +59,7 @@ const brandOf = (b: OffHit['brands']) => {
 export async function searchPackaged(q: string, signal?: AbortSignal): Promise<Food[]> {
   if (q.trim().length < 3) return [];
   const url =
-    'https://search.openfoodfacts.org/search?page_size=12' +
+    'https://search.openfoodfacts.org/search?page_size=24&langs=en' +
     '&fields=code,product_name,brands,serving_size,serving_quantity,nutriments&q=' +
     encodeURIComponent(q.trim());
   const res = await fetch(url, { signal });
@@ -66,8 +70,9 @@ export async function searchPackaged(q: string, signal?: AbortSignal): Promise<F
   for (const p of body.hits ?? []) {
     const kcal = Number(p.nutriments?.['energy-kcal_100g']);
     const name = typeof p.product_name === 'string' ? p.product_name.trim() : '';
-    if (!name || Number.isNaN(kcal) || kcal < 0 || kcal > 950) continue;
+    if (!name || Number.isNaN(kcal) || kcal < 0 || kcal > 950 || !isEnglishish(name)) continue;
     const brand = brandOf(p.brands);
+    if (brand && !isEnglishish(brand)) continue;
     const dedupe = `${name}|${brand}`.toLowerCase();
     if (seen.has(dedupe)) continue;
     seen.add(dedupe);

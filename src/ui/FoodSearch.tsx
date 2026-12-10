@@ -34,31 +34,40 @@ function Picker({ food, meal, onDone }: { food: Food; meal: Meal; onDone: () => 
   const { addEntry } = useStore();
   const [pi, setPi] = useState(0);
   const [qty, setQty] = useState(1);
+  const [grams, setGrams] = useState('');
+  const g = Number(grams);
+  const byGrams = grams.trim() !== '' && g > 0 && g <= 5000;
   const portion = food.portions[pi];
-  const kcal = kcalFor(food, portion, qty);
+  const kcal = byGrams ? Math.round((food.kcal100g * g) / 100) : kcalFor(food, portion, qty);
+  const label = byGrams ? `${food.name}, ${Math.round(g)} g` : `${food.name}${qty === 1 ? '' : ` ×${qty}`}, ${portion.label}`;
+  const chip = (on: boolean) => ({ paddingHorizontal: 10, minHeight: 36, justifyContent: 'center' as const, borderRadius: 10, borderWidth: 1, borderColor: on ? C.glow : C.line });
   return (
     <View style={{ backgroundColor: '#0B1510', borderRadius: 12, padding: 10, gap: 8, marginTop: 6 }}>
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, opacity: byGrams ? 0.4 : 1 }}>
         {food.portions.map((p, i) => (
-          <Pressable key={p.label + i} onPress={() => setPi(i)} accessibilityRole="button" accessibilityState={{ selected: i === pi }}
-            style={{ paddingHorizontal: 10, minHeight: 36, justifyContent: 'center', borderRadius: 10, borderWidth: 1, borderColor: i === pi ? C.glow : C.line }}>
-            <Text style={{ color: i === pi ? C.glow : C.ink, fontSize: 14 }}>{p.label}</Text>
+          <Pressable key={p.label + i} onPress={() => { setPi(i); setGrams(''); }} accessibilityRole="button" accessibilityState={{ selected: !byGrams && i === pi }} style={chip(!byGrams && i === pi)}>
+            <Text style={{ color: !byGrams && i === pi ? C.glow : C.ink, fontSize: 14 }}>{p.label}</Text>
           </Pressable>
         ))}
       </View>
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, alignItems: 'center', opacity: byGrams ? 0.4 : 1 }}>
         {QTY.map((q) => (
-          <Pressable key={q} onPress={() => setQty(q)} accessibilityRole="button" accessibilityState={{ selected: q === qty }}
-            style={{ width: 48, minHeight: 36, alignItems: 'center', justifyContent: 'center', borderRadius: 10, borderWidth: 1, borderColor: q === qty ? C.glow : C.line }}>
-            <Text style={{ color: q === qty ? C.glow : C.ink, fontSize: 14 }}>×{q}</Text>
+          <Pressable key={q} onPress={() => { setQty(q); setGrams(''); }} accessibilityRole="button" accessibilityState={{ selected: !byGrams && q === qty }} style={[chip(!byGrams && q === qty), { width: 48, alignItems: 'center' }]}>
+            <Text style={{ color: !byGrams && q === qty ? C.glow : C.ink, fontSize: 14 }}>×{q}</Text>
           </Pressable>
         ))}
+      </View>
+      <View style={[s.row]}>
+        <Text style={s.dim}>or</Text>
+        <TextInput value={grams} onChangeText={setGrams} placeholder="grams" placeholderTextColor={C.dim} keyboardType="decimal-pad" accessibilityLabel="Grams"
+          style={[s.input, { flexGrow: 0, flexShrink: 0, flexBasis: 110, width: 110, borderColor: byGrams ? C.glow : C.line }]} />
+        <Text style={s.dim}>g</Text>
       </View>
       <Button
         label={`Add ${fmt(kcal)} kcal`}
         primary
         onPress={() => {
-          addEntry('food', kcal, `${food.name}${qty === 1 ? '' : ` ×${qty}`}, ${portion.label}`.slice(0, 120), meal);
+          addEntry('food', kcal, label.slice(0, 120), meal);
           onDone();
         }}
       />
