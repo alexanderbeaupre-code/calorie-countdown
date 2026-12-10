@@ -8,7 +8,6 @@ import { useStore } from '@/data/store';
 import { Button } from './Button';
 import { C, fmt, s } from './theme';
 
-const QTY = [0.5, 1, 1.5, 2, 3];
 const MEAL_NAMES = new Set(['Breakfast', 'Lunch', 'Dinner', 'Snack', 'Food']);
 
 /** Recent foods: distinct labelled food entries, newest first. */
@@ -33,7 +32,9 @@ function useRecents() {
 function Picker({ food, meal, onDone }: { food: Food; meal: Meal; onDone: () => void }) {
   const { addEntry } = useStore();
   const [pi, setPi] = useState(0);
-  const [qty, setQty] = useState(1);
+  const [qtyText, setQtyText] = useState('1');
+  const qn = Number(qtyText);
+  const qty = qtyText.trim() !== '' && qn > 0 && qn <= 100 ? qn : 1;
   const [grams, setGrams] = useState('');
   const g = Number(grams);
   const byGrams = grams.trim() !== '' && g > 0 && g <= 5000;
@@ -50,12 +51,10 @@ function Picker({ food, meal, onDone }: { food: Food; meal: Meal; onDone: () => 
           </Pressable>
         ))}
       </View>
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, alignItems: 'center', opacity: byGrams ? 0.4 : 1 }}>
-        {QTY.map((q) => (
-          <Pressable key={q} onPress={() => { setQty(q); setGrams(''); }} accessibilityRole="button" accessibilityState={{ selected: !byGrams && q === qty }} style={[chip(!byGrams && q === qty), { width: 48, alignItems: 'center' }]}>
-            <Text style={{ color: !byGrams && q === qty ? C.glow : C.ink, fontSize: 14 }}>×{q}</Text>
-          </Pressable>
-        ))}
+      <View style={[s.row, { opacity: byGrams ? 0.4 : 1 }]}>
+        <Text style={s.dim}>Quantity</Text>
+        <TextInput value={qtyText} onChangeText={(t) => { setQtyText(t); setGrams(''); }} selectTextOnFocus placeholder="1" placeholderTextColor={C.dim} keyboardType="decimal-pad" accessibilityLabel="Quantity"
+          style={[s.input, { flexGrow: 0, flexShrink: 0, flexBasis: 80, width: 80 }]} />
       </View>
       <View style={[s.row]}>
         <Text style={s.dim}>or</Text>

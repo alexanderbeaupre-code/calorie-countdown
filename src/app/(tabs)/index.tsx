@@ -4,7 +4,7 @@ import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import {
-  dailyBurn, dayKey, MEALS, mealForTime, mealLabel, mealOf, overallClock, suggestedMeals, suggestedWorkouts, todayClock,
+  dailyBurn, dayKey, MEALS, mealForTime, mealLabel, mealOf, overallClock, todayClock,
   type Days, type Meal, type Profile,
 } from '@/core/clock';
 import { useStore } from '@/data/store';
@@ -103,19 +103,6 @@ function Bar({ frac, color }: { frac: number; color: string }) {
   );
 }
 
-function Chip({ title, kcal, sign, color, onPress }: { title: string; kcal: number; sign: string; color: string; onPress: () => void }) {
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={`${title}, ${sign}${kcal} calories`}
-      onPress={onPress}
-      style={({ pressed }) => ({ flexGrow: 1, flexBasis: '22%', minWidth: 76, minHeight: 56, borderRadius: 12, borderWidth: 1, borderColor: C.line, backgroundColor: C.panel, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 6, opacity: pressed ? 0.7 : 1 })}>
-      <Text style={{ color: C.ink, fontSize: 14, fontWeight: '600' }} numberOfLines={1}>{title}</Text>
-      <Text style={{ color, fontSize: 15, fontVariant: ['tabular-nums'] }}>{sign}{fmt(kcal)}</Text>
-    </Pressable>
-  );
-}
-
 function CustomRow({ placeholder, color, buttonLabel, onSubmit }: { placeholder: string; color: string; buttonLabel: string; onSubmit: (kcal: number, label: string) => void }) {
   const [label, setLabel] = useState('');
   const [kcal, setKcal] = useState('');
@@ -159,8 +146,6 @@ export default function ClockScreen() {
   }
 
   const items = [...(today?.entries ?? [])].sort((a, b) => b.at - a.at);
-  const meals = suggestedMeals(profile, days, todayK);
-  const workouts = suggestedWorkouts(days, todayK);
   const groups = [
     ...MEALS.map((m) => ({ key: m.value, title: m.label, sign: '+', items: items.filter((e) => e.kind === 'food' && mealOf(e) === m.value) })),
     { key: 'exercise', title: 'Exercise', sign: '−', items: items.filter((e) => e.kind === 'exercise') },
@@ -180,15 +165,7 @@ export default function ClockScreen() {
         </View>
 
         <Text style={s.h2}>Eat (adds to the clock)</Text>
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-          {meals.map((m) => (
-            <Chip key={m.meal} title={m.label} kcal={m.kcal} sign="+" color={C.coral} onPress={() => addEntry('food', m.kcal, m.label, m.meal)} />
-          ))}
-        </View>
-        <Text style={[s.dim, { marginTop: 6 }]}>
-          {meals.some((m) => m.fromHistory) ? 'Tap to log the same as your last logged day.' : 'Starting amounts. After a day of logging, these match what you usually eat.'}
-        </Text>
-        <View style={[s.row, { marginTop: 14, marginBottom: 8, flexWrap: 'wrap' }]}>
+        <View style={[s.row, { marginBottom: 8, flexWrap: 'wrap' }]}>
           <Text style={s.dim}>Adding to</Text>
           <Segmented value={meal} onChange={setMeal} options={MEALS} />
         </View>
@@ -196,11 +173,6 @@ export default function ClockScreen() {
         <CustomRow placeholder="What (optional)" color={C.coral} buttonLabel="Add" onSubmit={(k, l) => addEntry('food', k, l || mealLabel(meal), meal)} />
 
         <Text style={s.h2}>Move (burns it down)</Text>
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-          {workouts.map((w) => (
-            <Chip key={w.label + w.kcal} title={w.label} kcal={w.kcal} sign="−" color={C.glow} onPress={() => addEntry('exercise', w.kcal, w.label)} />
-          ))}
-        </View>
         <CustomRow placeholder="Workout (optional)" color={C.glow} buttonLabel="Log" onSubmit={(k, l) => addEntry('exercise', k, l || 'Workout')} />
 
         <Text style={s.h2}>Weigh in</Text>
