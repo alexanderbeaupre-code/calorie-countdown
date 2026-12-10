@@ -36,6 +36,10 @@ const dark = {
   missBg: '#3A1A16',
   missLine: '#7A3329',
   glowRadius: 16, // glow behind the big clock digits
+  orange: '#FF9A3C', // nutrient bars: partway to target
+  protein: '#5BD38A', // macro colors (energy breakdown)
+  carbs: '#3FC1D9',
+  fat: '#B57BE0',
 };
 
 const light: typeof dark = {
@@ -62,6 +66,10 @@ const light: typeof dark = {
   missBg: '#FDE9E5',
   missLine: '#F0A496',
   glowRadius: 0,
+  orange: '#F28A1E',
+  protein: '#3DBE6E',
+  carbs: '#2BB0C9',
+  fat: '#A564D3',
 };
 
 export const C = { ...dark };
