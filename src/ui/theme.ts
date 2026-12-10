@@ -25,7 +25,7 @@ const dark = {
   dim: '#8AA596',
   glow: '#6DFFA0', // exercise, burn, on-track
   glowSoft: '#1A3A28',
-  gold: '#FFD166',
+  gold: '#FFD43B',
   coral: '#FF8A6B', // food
   coralSoft: '#3A1D16',
   onAccent: '#05200F', // text on a filled green/gold/coral button
@@ -39,27 +39,28 @@ const dark = {
 };
 
 const light: typeof dark = {
-  bg: '#F4F7F5',
+  // Clean, neutral light theme: near-white page, white cards, soft gray lines
+  bg: '#F6F7F9',
   panel: '#FFFFFF',
-  panelHi: '#E6F4EC',
-  line: '#D5DFD9',
+  panelHi: '#EEF8F1',
+  line: '#E1E4E9',
   field: '#FFFFFF',
-  track: '#E3EAE6',
-  segBg: '#E7EDEA',
-  ink: '#0D1A13',
-  dim: '#566B5F',
-  glow: '#0A9A4A',
-  glowSoft: '#D6F2E1',
-  gold: '#A86B00',
-  coral: '#D8382A',
-  coralSoft: '#FBE3DF',
+  track: '#ECEEF2',
+  segBg: '#EEF0F3',
+  ink: '#1E2329',
+  dim: '#6A717B',
+  glow: '#23A94F',
+  glowSoft: '#E3F5E9',
+  gold: '#F2A20C',
+  coral: '#E4513C',
+  coralSoft: '#FDECE8',
   onAccent: '#FFFFFF',
-  hitBg: '#DDF3E5',
-  hitLine: '#7CC79A',
-  bigBg: '#FBF0D6',
-  bigLine: '#D9AE52',
-  missBg: '#FBE2DE',
-  missLine: '#E89A8F',
+  hitBg: '#E6F6EC',
+  hitLine: '#8FD3A6',
+  bigBg: '#FFF4DC',
+  bigLine: '#F2C462',
+  missBg: '#FDE9E5',
+  missLine: '#F0A496',
   glowRadius: 0,
 };
 
