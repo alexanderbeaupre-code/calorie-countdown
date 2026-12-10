@@ -35,6 +35,17 @@ NUTRIENTS = {
 MAX_BYTES = 3_400_000
 
 
+def order_portions(portions):
+    """Survey foods: make the typical serving the default, named by a real measure when one matches it."""
+    typical = next((p for p in portions if p["label"] == "typical serving"), None)
+    if not typical:
+        return portions
+    same = next((p for p in portions if p is not typical and p["grams"] == typical["grams"]), None)
+    first = same or typical
+    rest = [p for p in portions if p is not first and p is not typical]
+    return [first] + rest
+
+
 def nutrients_of(food):
     by = {}
     for n in food.get("foodNutrients", []):
@@ -90,7 +101,7 @@ def main():
                 continue
             seen.add(fid)
             foods.append([fid, name[:200], source, category_of(f, source), round(kcal, 2),
-                          json.dumps(portions_of(f, source)[:5], separators=(",", ":"), ensure_ascii=False)])
+                          json.dumps(order_portions(portions_of(f, source))[:5], separators=(",", ":"), ensure_ascii=False)])
             n = nutrients_of(f)
             if n:
                 nuts.append([fid, json.dumps(n, separators=(",", ":"))])
