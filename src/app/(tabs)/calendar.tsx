@@ -3,7 +3,7 @@ import { Pressable, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import {
-  addDays, calibrateBurn, dailyBurn, dayKey, todayKey, eaten, endOfDayLogged, endOfDayScale, exercised, hasFood, allMeals, mealTotals, parseKey,
+  addDays, calibrateBurn, dailyBurn, dayGrade, netVsBurn, dayKey, todayKey, eaten, endOfDayLogged, endOfDayScale, exercised, hasFood, allMeals, mealTotals, parseKey,
   todayClock, trendWeights, type Days, type Profile,
 } from '@/core/clock';
 import { useStore } from '@/data/store';
@@ -27,10 +27,11 @@ const short = (v: number) => {
   return `${v < 0 ? '−' : v > 0 ? '+' : ''}${a >= 1000 ? (a / 1000).toFixed(1) + 'k' : Math.round(a)}`;
 };
 
-function tone(v: number | null) {
+function tone(v: number | null, target: number) {
   if (v == null) return { bg: C.field, line: C.line, fg: C.dim };
-  if (v <= -250) return { bg: C.bigBg, line: C.bigLine, fg: C.gold };
-  if (v <= 0) return { bg: C.hitBg, line: C.hitLine, fg: C.glow };
+  const g = dayGrade(v, target);
+  if (g === 'goal') return { bg: C.hitBg, line: C.hitLine, fg: C.glow };
+  if (g === 'deficit') return { bg: C.shortBg, line: C.shortLine, fg: C.teal };
   return { bg: C.missBg, line: C.missLine, fg: C.coral };
 }
 
@@ -87,8 +88,13 @@ export default function CalendarScreen() {
     ['Eaten', hasFood(d) ? fmt(eaten(d)) : 'not logged'],
     ['Exercise', fmt(exercised(d))],
   ];
-  if (lv != null) rows.push([isToday ? 'Clock right now' : 'Final clock, as logged', signed(lv)]);
-  if (sv != null) rows.push(['Final clock, scale-adjusted', signed(sv)]);
+  const tgt = profile.deficitTarget;
+  const describe = (v: number) => {
+    const n = netVsBurn(v, tgt);
+    return `${n <= 0 ? `${fmt(-n)} deficit` : `${fmt(n)} surplus`} · ${v <= 0 ? `${fmt(-v)} past goal` : `${fmt(v)} from goal`}`;
+  };
+  if (lv != null) rows.push([isToday ? 'So far today' : 'As logged', describe(lv)]);
+  if (sv != null) rows.push(['Scale-adjusted', describe(sv)]);
   if (d?.weightLb) rows.push(['Weigh-in', `${d.weightLb} lb`]);
   if (trend[sel] != null) rows.push(['Trend weight', `${trend[sel].toFixed(1)} lb`]);
   let note = '';
@@ -121,16 +127,20 @@ export default function CalendarScreen() {
             {cells.slice(r * 7, r * 7 + 7).map((k, i) => {
               if (!k) return <View key={i} style={{ flex: 1 }} />;
               const v = finalValue(profile, days, trend, k, view, todayK, now);
-              const t = tone(v);
+              const t = tone(v, profile.deficitTarget);
+              const net = v != null ? netVsBurn(v, profile.deficitTarget) : null;
               const on = k === sel;
               return (
                 <Pressable
                   key={k}
-                  accessibilityLabel={`${parseKey(k).toDateString()}${v != null ? `, ${signed(v)}` : ''}`}
+                  accessibilityLabel={`${parseKey(k).toDateString()}${net != null && v != null ? `, ${net <= 0 ? `deficit ${fmt(-net)}` : `surplus ${fmt(net)}`}, ${v <= 0 ? `${fmt(-v)} past goal` : `${fmt(v)} from goal`}` : ''}`}
                   onPress={() => setSel(k)}
                   style={{ flex: 1, aspectRatio: 0.95, borderRadius: 10, borderWidth: on || k === todayK ? 2 : 1, borderColor: on ? C.ink : k === todayK ? C.glow : t.line, backgroundColor: t.bg, padding: 3, justifyContent: 'space-between', alignItems: 'center', opacity: v == null && k <= todayK ? 0.6 : 1 }}>
                   <Text style={{ color: C.dim, fontSize: 11, alignSelf: 'flex-start' }}>{parseKey(k).getDate()}</Text>
-                  <Text numberOfLines={1} adjustsFontSizeToFit style={{ fontFamily: F.digits, color: t.fg, fontSize: 13 }}>{v != null ? short(v) : ''}</Text>
+                  <View style={{ alignItems: 'center' }}>
+                    <Text numberOfLines={1} adjustsFontSizeToFit style={{ fontFamily: F.digits, color: t.fg, fontSize: 13 }}>{net != null ? short(net) : ''}</Text>
+                    <Text numberOfLines={1} adjustsFontSizeToFit style={{ color: C.dim, fontSize: 10, fontVariant: ['tabular-nums'] }}>{v != null ? short(v) : ''}</Text>
+                  </View>
                   <View style={{ width: 5, height: 5, borderRadius: 3, backgroundColor: days[k]?.weightLb ? C.ink : 'transparent' }} />
                 </Pressable>
               );
@@ -140,7 +150,7 @@ export default function CalendarScreen() {
         <Text style={[s.dim, { marginTop: 10 }]}>
           {view === 'scale'
             ? 'Scale-adjusted: each finished day uses the deficit your trend weight says really happened. Days without enough weigh-ins fall back to what you logged.'
-            : 'Each square is the clock’s final number that day. Zero or below (green or gold) means you made your deficit. A dot marks a weigh-in.'}
+            : 'Top number: your real deficit (−) or surplus (+) against your burn. Small number: distance from your goal. Green hit the goal, teal was still a deficit, red was a surplus. A dot marks a weigh-in.'}
         </Text>
 
         <View style={[s.card, { marginTop: 12 }]}>

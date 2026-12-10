@@ -4,7 +4,7 @@ import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import {
-  dailyBurn, dayStart, kitchen, mealForTime, mealLabel, mealTotals, overallClock, todayClock, todayKey,
+  dailyBurn, dayGrade, dayStart, netVsBurn, kitchen, mealForTime, mealLabel, mealTotals, overallClock, todayClock, todayKey,
   type Days, type Meal, type Profile,
 } from '@/core/clock';
 import { useStore } from '@/data/store';
@@ -12,7 +12,7 @@ import { Button, Segmented } from '@/ui/Button';
 import { FoodSearch } from '@/ui/FoodSearch';
 import { LogList } from '@/ui/LogList';
 import { MealTabs } from '@/ui/MealTabs';
-import { C, F, fmt, hov, s, signed, useThemeMode } from '@/ui/theme';
+import { C, F, fmt, hov, s, useThemeMode } from '@/ui/theme';
 
 /** Re-renders `fps` times a second so the digits tick. Kept in a small component so the rest of the screen doesn't. */
 function useNow(fps: number) {
@@ -98,22 +98,31 @@ function Clock({ profile, days, mode }: { profile: Profile; days: Days; mode: 't
   const beyond = t.value <= 0;
   const room = t.roomToEat;
   const k = kitchen(profile, now);
+  // Green: goal reached. Teal: still under your burn. Red: over it.
+  const gradeColor = (v: number) => ({ goal: C.glow, deficit: C.teal, surplus: C.coral })[dayGrade(v, profile.deficitTarget)];
   const closed = !!k && !k.open;
   return (
     <>
       <Text style={[s.dim, { textAlign: 'center' }]}>today’s deficit countdown</Text>
-      <Digits value={t.value} color={beyond ? C.gold : C.glow} />
-      {closed ? (
-        <Text style={[s.body, { textAlign: 'center', fontWeight: '600', color: t.endIfDone <= 0 ? C.gold : C.coral }]}>
-          Kitchen closed. You’ll finish at {signed(Math.round(t.endIfDone))} by {clockTime(k.nextStart)}.
-        </Text>
-      ) : (
-        <Text style={[s.body, { textAlign: 'center', fontWeight: '600', color: room > 0 ? (beyond ? C.gold : C.ink) : C.coral }]}>
-          {room > 0
+      <Digits value={t.value} color={gradeColor(t.value)} />
+      {(() => {
+        // Where the day ends if nothing more is eaten: past the goal, still a deficit, or a surplus
+        const endNet = netVsBurn(t.endIfDone, profile.deficitTarget);
+        const by = profile.dayStartHour || closed ? `by ${clockTime(k?.nextStart ?? dayStartAt(profile, now))}` : 'tonight';
+        const text = closed
+          ? t.endIfDone <= 0
+            ? `Kitchen closed. You’ll finish ${fmt(-t.endIfDone)} past your goal ${by}.`
+            : endNet <= 0
+              ? `Kitchen closed. You’ll finish with a ${fmt(-endNet)} deficit ${by}, ${fmt(t.endIfDone)} from your goal.`
+              : `Kitchen closed. You’ll finish with a ${fmt(endNet)} surplus ${by}.`
+          : room > 0
             ? `Eat ${fmt(room)} or less ${k ? `before ${clockTime(k.closeAt)}` : 'for the rest of today'} and you finish at zero or beyond.`
-            : `Even eating nothing more, you’d finish ${fmt(-room)} short of zero ${profile.dayStartHour ? `by ${clockTime(dayStartAt(profile, now))}` : 'tonight'}.`}
-        </Text>
-      )}
+            : endNet <= 0
+              ? `You’ll miss the goal by ${fmt(-room)}, but eating nothing more still ends the day with a ${fmt(-endNet)} deficit.`
+              : `Even eating nothing more, you’d finish with a ${fmt(endNet)} surplus ${by}.`;
+        const color = closed || room <= 0 ? gradeColor(t.endIfDone) : beyond ? C.glow : C.ink;
+        return <Text style={[s.body, { textAlign: 'center', fontWeight: '600', color }]}>{text}</Text>;
+      })()}
       {k && !closed && (
         <Text style={[s.dim, { textAlign: 'center', color: C.coral, marginTop: 4, fontVariant: ['tabular-nums'] }]}>
           Kitchen closes in {hm(k.msLeft)}

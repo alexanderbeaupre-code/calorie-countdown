@@ -120,3 +120,13 @@ test('end-of-day projection if nothing more is eaten', () => {
   // start 300, burn 1958/day, ate 800: end = 300 - 1958 + 800
   assert.ok(Math.abs(t.endIfDone - (300 - 1958 + 800)) < 1e-6);
 });
+
+test('day grade: goal, still a deficit, or surplus', async () => {
+  const { dayGrade, netVsBurn } = await import('../src/core/clock.ts');
+  assert.equal(dayGrade(-10, 500), 'goal');
+  assert.equal(dayGrade(0, 500), 'goal');
+  assert.equal(dayGrade(202, 500), 'deficit');
+  assert.equal(dayGrade(500, 500), 'deficit'); // ate exactly the burn
+  assert.equal(dayGrade(1000, 500), 'surplus');
+  assert.equal(netVsBurn(202, 500), -298);
+});

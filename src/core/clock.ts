@@ -192,6 +192,16 @@ export const eaten = (d?: DayLog) => (d ? sum(d.entries, 'food') : 0);
 export const exercised = (d?: DayLog) => (d ? sum(d.entries, 'exercise') : 0);
 export const hasFood = (d?: DayLog) => !!d && d.entries.some((e) => e.kind === 'food');
 
+/**
+ * How a day went, from the clock's value (kcal still to go to the goal deficit):
+ * 'goal' = reached the deficit target, 'deficit' = ate less than burned but short of the target,
+ * 'surplus' = ate more than burned.
+ */
+export type DayGrade = 'goal' | 'deficit' | 'surplus';
+export const dayGrade = (value: number, target: number): DayGrade => (value <= 0 ? 'goal' : value <= target ? 'deficit' : 'surplus');
+/** The real deficit (negative) or surplus (positive) against burn, from the clock's value. */
+export const netVsBurn = (value: number, target: number) => value - target;
+
 /* ---------------- the daily clock ---------------- */
 
 /**

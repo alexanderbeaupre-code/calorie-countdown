@@ -31,8 +31,9 @@ const dark = {
   onAccent: '#05200F', // text on a filled green/gold/coral button
   hitBg: '#12402A',
   hitLine: '#2D7A4F',
-  bigBg: '#3A3412',
-  bigLine: '#8A7322',
+  teal: '#4FD6CB', // in a deficit, short of the goal
+  shortBg: '#0F3331',
+  shortLine: '#2A7D76',
   missBg: '#3A1A16',
   missLine: '#7A3329',
   glowRadius: 16, // glow behind the big clock digits
@@ -61,8 +62,9 @@ const light: typeof dark = {
   onAccent: '#FFFFFF',
   hitBg: '#E6F6EC',
   hitLine: '#8FD3A6',
-  bigBg: '#FFF4DC',
-  bigLine: '#F2C462',
+  teal: '#12A196',
+  shortBg: '#DDF4F1',
+  shortLine: '#86D3CB',
   missBg: '#FDE9E5',
   missLine: '#F0A496',
   glowRadius: 0,
