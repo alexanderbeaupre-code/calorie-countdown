@@ -135,12 +135,25 @@ export function formulaBurn(p: Pick<Profile, 'weightLb' | 'heightIn' | 'age' | '
 
 export const dailyBurn = (p: Profile) => p.burnOverride ?? formulaBurn(p);
 
-export const minIntake = (sex: Sex) => (sex === 'm' ? 1500 : 1200);
+/**
+ * Lowest daily intake the app will plan for: 1,000 (women) / 1,200 (men), the low end of the
+ * NIH low-calorie diet range (1,000–1,200 for women, 1,200–1,600 for men).
+ */
+export const minIntake = (sex: Sex) => (sex === 'm' ? 1200 : 1000);
+/** Below this, protein and nutrients get harder to cover; shown as a note, not a limit. */
+export const lowIntake = (sex: Sex) => (sex === 'm' ? 1500 : 1200);
 
-/** Max daily deficit we allow: about 1% of body weight per week. */
+/** Max daily deficit: about 1% of body weight per week. */
 export const maxDeficit = (weightLb: number) => Math.round((weightLb * 0.01 * KCAL_PER_LB) / 7);
 
-export type ProfileCheck = { ok: true; burn: number } | { ok: false; burn: number; reason: string };
+/** Weight at a BMI of 18.5 for a height, the lowest goal we accept. */
+export const minGoalLb = (heightIn: number) => Math.ceil((18.5 * heightIn * heightIn) / 703);
+
+const fmtK = (n: number) => Math.round(n).toLocaleString('en-US');
+
+export type ProfileCheck =
+  | { ok: true; burn: number; note?: string }
+  | { ok: false; burn: number; reason: string };
 
 /** Safety rules for a profile. The app refuses to save one that fails. */
 export function checkProfile(p: Profile): ProfileCheck {
@@ -149,14 +162,28 @@ export function checkProfile(p: Profile): ProfileCheck {
     return { ok: false, burn, reason: 'Fill in every field. Calorie Countdown is for adults 18 and over.' };
   }
   if (p.goalLb >= p.weightLb) return { ok: false, burn, reason: 'Goal must be below your current weight.' };
+  const floor = minGoalLb(p.heightIn);
+  if (p.goalLb < floor) {
+    return { ok: false, burn, reason: `For your height, a goal under ${floor} lb would be underweight (BMI below 18.5). Set ${floor} lb or more.` };
+  }
   const max = maxDeficit(p.weightLb);
   if (p.deficitTarget > max) {
-    return { ok: false, burn, reason: `A ${p.deficitTarget} kcal daily deficit is faster than about 1% of body weight a week. Keep it at ${max} or less.` };
+    return { ok: false, burn, reason: `That's faster than about 1% of body weight a week. Keep the deficit at ${max} or less.` };
   }
-  if (burn - p.deficitTarget < minIntake(p.sex)) {
-    return { ok: false, burn, reason: `That leaves under ${minIntake(p.sex)} kcal a day to eat, too low without medical supervision.` };
+  const intake = burn - p.deficitTarget;
+  const lowest = Math.round(burn - minIntake(p.sex));
+  if (intake < minIntake(p.sex)) {
+    return {
+      ok: false, burn,
+      reason: lowest > 0
+        ? `That would mean eating about ${Math.round(intake)} a day. The lowest the app plans for is ${fmtK(minIntake(p.sex))}, so with a burn of about ${fmtK(burn)} the deficit can go up to ${lowest}. Logging exercise adds room on top.`
+        : `With a burn of about ${fmtK(burn)}, the app can’t plan a food deficit without going under ${fmtK(minIntake(p.sex))} a day. Logged exercise creates the deficit instead.`,
+    };
   }
-  return { ok: true, burn };
+  const note = intake < lowIntake(p.sex)
+    ? `Below ${fmtK(lowIntake(p.sex))} a day, protein and nutrients get harder to hit, so keep an eye on the Report tab.`
+    : undefined;
+  return { ok: true, burn, note };
 }
 
 const sum = (xs: Entry[], kind: Entry['kind']) => xs.reduce((a, e) => (e.kind === kind ? a + e.kcal : a), 0);

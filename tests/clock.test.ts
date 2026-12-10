@@ -17,7 +17,14 @@ test('safety rules', () => {
   assert.equal(checkProfile(P).ok, true);
   assert.equal(checkProfile({ ...P, goalLb: 170 }).ok, false);
   assert.equal(checkProfile({ ...P, deficitTarget: 900 }).ok, false); // > 1%/week
-  assert.equal(checkProfile({ ...P, deficitTarget: 500, activity: 1.2, weightLb: 130, heightIn: 60, goalLb: 120 }).ok, false); // under intake floor
+  assert.equal(checkProfile({ ...P, deficitTarget: 500, activity: 1.2, weightLb: 130, heightIn: 60, goalLb: 120 }).ok, false); // man: under 1,200
+  // A 5'0" woman: burn about 1,532, so a 500 deficit (about 1,030 a day) is allowed, with a note
+  const small = { ...P, sex: 'f' as const, age: 30, heightIn: 60, weightLb: 140, goalLb: 120, activity: 1.2, deficitTarget: 500 };
+  const ok = checkProfile(small);
+  assert.equal(ok.ok, true);
+  assert.ok(ok.ok && ok.note);
+  assert.equal(checkProfile({ ...small, deficitTarget: 600 }).ok, false); // would be under 1,000
+  assert.equal(checkProfile({ ...small, goalLb: 90 }).ok, false); // goal BMI under 18.5
   assert.equal(checkProfile({ ...P, age: 16 }).ok, false);
 });
 

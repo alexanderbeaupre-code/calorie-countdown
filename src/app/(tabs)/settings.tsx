@@ -129,6 +129,7 @@ export default function SettingsScreen() {
           ) : (
             <Text style={[s.body, { color: C.coral }]}>{c.reason}</Text>
           )}
+          {c.ok && c.note && <Text style={s.dim}>{c.note}</Text>}
           <Button
             label={p ? 'Save' : 'Start the clock'}
             primary
