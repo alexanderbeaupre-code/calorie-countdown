@@ -37,35 +37,46 @@ export async function searchUsda(q: string, signal?: AbortSignal): Promise<Food[
   }));
 }
 
-type OffProduct = {
+type OffHit = {
   code?: string;
   product_name?: string;
-  brands?: string;
+  brands?: string | string[];
   serving_size?: string;
   serving_quantity?: number | string;
   nutriments?: Record<string, number | string | undefined>;
 };
 
-/** Packaged foods from Open Food Facts (crowdsourced; entries without calories are skipped). */
+const brandOf = (b: OffHit['brands']) => {
+  const first = Array.isArray(b) ? b[0] : (b ?? '').split(',')[0];
+  return (first ?? '').replace(/^[a-z]{2}:/, '').trim();
+};
+
+/** Packaged foods from Open Food Facts' search service (crowdsourced; entries without calories are skipped). */
 export async function searchPackaged(q: string, signal?: AbortSignal): Promise<Food[]> {
   if (q.trim().length < 3) return [];
   const url =
-    'https://world.openfoodfacts.org/cgi/search.pl?json=1&page_size=12&search_simple=1&action=process' +
-    '&fields=code,product_name,brands,serving_size,serving_quantity,nutriments&search_terms=' +
+    'https://search.openfoodfacts.org/search?page_size=12' +
+    '&fields=code,product_name,brands,serving_size,serving_quantity,nutriments&q=' +
     encodeURIComponent(q.trim());
   const res = await fetch(url, { signal });
   if (!res.ok) return [];
-  const body = (await res.json()) as { products?: OffProduct[] };
+  const body = (await res.json()) as { hits?: OffHit[] };
   const out: Food[] = [];
-  for (const p of body.products ?? []) {
+  const seen = new Set<string>();
+  for (const p of body.hits ?? []) {
     const kcal = Number(p.nutriments?.['energy-kcal_100g']);
-    if (!p.product_name || !(kcal >= 0) || Number.isNaN(kcal)) continue;
+    const name = typeof p.product_name === 'string' ? p.product_name.trim() : '';
+    if (!name || Number.isNaN(kcal) || kcal < 0 || kcal > 950) continue;
+    const brand = brandOf(p.brands);
+    const dedupe = `${name}|${brand}`.toLowerCase();
+    if (seen.has(dedupe)) continue;
+    seen.add(dedupe);
     const sq = Number(p.serving_quantity);
-    const portions: Portion[] = sq > 0 ? [{ label: p.serving_size ? `1 serving (${p.serving_size})` : `1 serving (${sq} g)`, grams: sq }] : [];
+    const portions: Portion[] = sq > 0 ? [{ label: p.serving_size ? p.serving_size.slice(0, 40) : `1 serving (${sq} g)`, grams: sq }] : [];
     out.push({
-      key: `off-${p.code ?? p.product_name}`,
-      name: p.product_name.trim(),
-      detail: (p.brands ?? '').split(',')[0].trim(),
+      key: `off-${p.code ?? dedupe}`,
+      name,
+      detail: brand,
       kcal100g: kcal,
       portions: withGrams(portions),
       source: 'off',
