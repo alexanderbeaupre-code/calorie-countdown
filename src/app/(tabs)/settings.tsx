@@ -7,7 +7,7 @@ import { checkProfile, formulaBurn, KCAL_PER_LB, type Profile, type Sex } from '
 import { useStore } from '@/data/store';
 import { supabase } from '@/lib/supabase';
 import { Button, Segmented } from '@/ui/Button';
-import { C, fmt, s } from '@/ui/theme';
+import { C, fmt, s, useThemeMode } from '@/ui/theme';
 
 const ACTIVITY = [
   { value: '1.2', label: 'Desk job, little exercise' },
@@ -26,6 +26,7 @@ function Field({ label, value, onChange, kb = 'decimal-pad' }: { label: string; 
 }
 
 export default function SettingsScreen() {
+  useThemeMode(); // re-render on light/dark switch
   const store = useStore();
   const p = store.profile;
   const [f, setF] = useState(() => ({
@@ -51,6 +52,11 @@ export default function SettingsScreen() {
     <SafeAreaView style={s.screen} edges={['top']}>
       <ScrollView contentContainerStyle={s.scroll} keyboardShouldPersistTaps="handled">
         <Text style={s.h1}>{p ? 'Settings' : 'Set up your clock'}</Text>
+
+        <View style={[s.row, { justifyContent: 'space-between', marginTop: 16 }]}>
+          <Text style={s.body}>Appearance</Text>
+          <Segmented value={store.theme} onChange={store.setTheme} options={[{ value: 'dark', label: 'Dark' }, { value: 'light', label: 'Light' }]} />
+        </View>
 
         <Text style={s.h2}>Your stats</Text>
         <View style={[s.row, { flexWrap: 'wrap', alignItems: 'flex-end' }]}>

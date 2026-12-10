@@ -8,13 +8,14 @@ import { dayNutrition, fmtAmount, macroSplit, NUTRIENTS, targets, type Group } f
 import { useStore } from '@/data/store';
 import { Button } from '@/ui/Button';
 import { LogList } from '@/ui/LogList';
-import { C, F, fmt, s } from '@/ui/theme';
+import { C, F, fmt, s, useThemeMode } from '@/ui/theme';
 
 const GROUPS: Group[] = ['General', 'Vitamins', 'Minerals'];
 
 function Bar({ label, amount, unit, target, limit }: { label: string; amount: number; unit: string; target?: number; limit?: boolean }) {
   const frac = target ? amount / target : 0;
-  const color = limit ? (frac > 1 ? C.coral : C.glow) : frac >= 1 ? C.glow : frac >= 0.5 ? C.gold : C.coral;
+  // Food is red throughout; a limit you have gone over turns gold as a warning
+  const color = limit && frac > 1 ? C.gold : C.coral;
   return (
     <View style={{ paddingVertical: 6 }} accessible accessibilityLabel={`${label}: ${fmtAmount(amount)} ${unit}${target ? ` of ${fmtAmount(target)} ${limit ? 'limit' : 'target'}` : ''}`}>
       <View style={[s.row, { justifyContent: 'space-between' }]}>
@@ -26,7 +27,7 @@ function Bar({ label, amount, unit, target, limit }: { label: string; amount: nu
         </Text>
       </View>
       {target ? (
-        <View style={{ height: 6, borderRadius: 6, backgroundColor: '#05100A', marginTop: 4, overflow: 'hidden' }}>
+        <View style={{ height: 6, borderRadius: 6, backgroundColor: C.track, marginTop: 4, overflow: 'hidden' }}>
           <View style={{ width: `${Math.min(100, frac * 100)}%`, height: '100%', backgroundColor: color, opacity: 0.8 }} />
         </View>
       ) : null}
@@ -35,6 +36,7 @@ function Bar({ label, amount, unit, target, limit }: { label: string; amount: nu
 }
 
 export default function ReportScreen() {
+  useThemeMode(); // re-render on light/dark switch
   const { profile, days } = useStore();
   const todayK = dayKey(new Date());
   const [day, setDay] = useState(todayK);
@@ -107,14 +109,14 @@ export default function ReportScreen() {
         {split && (
           <View style={[s.card, { gap: 8, marginBottom: 8 }]}>
             <View style={{ flexDirection: 'row', height: 10, borderRadius: 6, overflow: 'hidden' }}>
-              <View style={{ flex: split.protein, backgroundColor: C.glow }} />
+              <View style={{ flex: split.protein, backgroundColor: C.coral }} />
               <View style={{ flex: split.carbs, backgroundColor: C.gold }} />
-              <View style={{ flex: split.fat, backgroundColor: C.coral }} />
+              <View style={{ flex: split.fat, backgroundColor: C.dim }} />
             </View>
             <View style={[s.row, { justifyContent: 'space-between' }]}>
-              <Text style={[s.dim, { color: C.glow }]}>Protein {Math.round(split.protein * 100)}%</Text>
+              <Text style={[s.dim, { color: C.coral }]}>Protein {Math.round(split.protein * 100)}%</Text>
               <Text style={[s.dim, { color: C.gold }]}>Carbs {Math.round(split.carbs * 100)}%</Text>
-              <Text style={[s.dim, { color: C.coral }]}>Fat {Math.round(split.fat * 100)}%</Text>
+              <Text style={[s.dim, { color: C.dim }]}>Fat {Math.round(split.fat * 100)}%</Text>
             </View>
           </View>
         )}

@@ -3,12 +3,12 @@ import { Pressable, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import {
-  addDays, calibrateBurn, dailyBurn, dayKey, eaten, endOfDayLogged, endOfDayScale, exercised, hasFood, MEALS, mealTotals, parseKey,
+  addDays, calibrateBurn, dailyBurn, dayKey, eaten, endOfDayLogged, endOfDayScale, exercised, hasFood, allMeals, mealTotals, parseKey,
   todayClock, trendWeights, type Days, type Profile,
 } from '@/core/clock';
 import { useStore } from '@/data/store';
 import { Button, Segmented } from '@/ui/Button';
-import { C, F, fmt, s, signed } from '@/ui/theme';
+import { C, F, fmt, s, signed, useThemeMode } from '@/ui/theme';
 
 type View_ = 'logged' | 'scale';
 
@@ -28,14 +28,15 @@ const short = (v: number) => {
 };
 
 function tone(v: number | null) {
-  if (v == null) return { bg: '#0B1510', line: C.line, fg: C.dim };
+  if (v == null) return { bg: C.field, line: C.line, fg: C.dim };
   if (v <= -250) return { bg: C.bigBg, line: C.bigLine, fg: C.gold };
   if (v <= 0) return { bg: C.hitBg, line: C.hitLine, fg: C.glow };
   return { bg: C.missBg, line: C.missLine, fg: C.coral };
 }
 
 export default function CalendarScreen() {
-  const { profile, days, applyBurn } = useStore();
+  useThemeMode(); // re-render on light/dark switch
+  const { profile, days, applyBurn, meals } = useStore();
   const now = new Date();
   const todayK = dayKey(now);
   const [month, setMonth] = useState(() => new Date(now.getFullYear(), now.getMonth(), 1));
@@ -81,7 +82,7 @@ export default function CalendarScreen() {
     ['Deficit target', fmt(profile.deficitTarget)],
     ['Burn estimate', fmt(dailyBurn(profile))],
     ...(hasFood(d)
-      ? (MEALS.map((m) => [m.label, mealTotals(d)[m.value]]).filter(([, v]) => (v as number) > 0).map(([l, v]) => [l as string, fmt(v as number)]) as [string, string][])
+      ? (allMeals(meals).map((m) => [m.label, mealTotals(d)[m.value] ?? 0]).filter(([, v]) => (v as number) > 0).map(([l, v]) => [l as string, fmt(v as number)]) as [string, string][])
       : []),
     ['Eaten', hasFood(d) ? fmt(eaten(d)) : 'not logged'],
     ['Exercise', fmt(exercised(d))],

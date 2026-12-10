@@ -52,3 +52,14 @@ test('history: most-used first, matched by every word', () => {
   assert.deepEqual(matchUsed(h, 'scram egg').map((x) => x.name), ['Eggs, scrambled']);
   assert.deepEqual(matchUsed(h, 'bagel'), []);
 });
+
+test('custom meal categories get unique ids and fall back to a readable label', async () => {
+  const { allMeals, mealId, mealLabel, MEALS } = await import('../src/core/clock.ts');
+  const custom = [{ value: 'dessert', label: 'Dessert' }];
+  assert.equal(mealId('Dessert', [...MEALS, ...custom]), 'dessert-2');
+  assert.equal(mealId('Snack', MEALS), 'snack-2');
+  assert.equal(mealId('Late night!', MEALS), 'late-night');
+  assert.deepEqual(allMeals(custom).map((m) => m.value), ['breakfast', 'lunch', 'dinner', 'snack', 'dessert']);
+  assert.equal(mealLabel('dessert', custom), 'Dessert');
+  assert.equal(mealLabel('brunch'), 'Brunch');
+});

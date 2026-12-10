@@ -26,14 +26,26 @@ export type Profile = {
   burnOverride: number | null; // calibrated daily burn, replaces the formula when set
 };
 
-export type Meal = 'breakfast' | 'lunch' | 'dinner' | 'snack';
-export const MEALS: { value: Meal; label: string }[] = [
+/** Built-in meals are breakfast, lunch, dinner and snack; users can add their own (e.g. "dessert"). */
+export type Meal = string;
+export type MealDef = { value: Meal; label: string };
+export const MEALS: MealDef[] = [
   { value: 'breakfast', label: 'Breakfast' },
   { value: 'lunch', label: 'Lunch' },
   { value: 'dinner', label: 'Dinner' },
   { value: 'snack', label: 'Snack' },
 ];
-export const mealLabel = (m: Meal) => MEALS.find((x) => x.value === m)!.label;
+/** Built-in meals followed by the user's own. */
+export const allMeals = (custom: MealDef[] = []): MealDef[] => [...MEALS, ...custom.filter((c) => !MEALS.some((m) => m.value === c.value))];
+export const mealLabel = (m: Meal, custom: MealDef[] = []) =>
+  allMeals(custom).find((x) => x.value === m)?.label ?? m.charAt(0).toUpperCase() + m.slice(1);
+/** A stable id for a new meal name, unique among existing ones. */
+export function mealId(label: string, existing: MealDef[]): Meal {
+  const base = label.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 30) || 'meal';
+  let id = base;
+  for (let i = 2; existing.some((m) => m.value === id); i++) id = `${base}-${i}`;
+  return id;
+}
 
 export type Entry = {
   id: string;
@@ -257,7 +269,7 @@ export const mealOf = (e: Entry): Meal => e.meal ?? mealForTime(new Date(e.at));
 
 export function mealTotals(d?: DayLog): Record<Meal, number> {
   const t: Record<Meal, number> = { breakfast: 0, lunch: 0, dinner: 0, snack: 0 };
-  for (const e of d?.entries ?? []) if (e.kind === 'food') t[mealOf(e)] += e.kcal;
+  for (const e of d?.entries ?? []) if (e.kind === 'food') t[mealOf(e)] = (t[mealOf(e)] ?? 0) + e.kcal;
   return t;
 }
 
@@ -285,7 +297,7 @@ export function suggestedMeals(p: Profile, days: Days, todayKey: string) {
     const past = totals[value];
     return past > 0
       ? { meal: value, label, kcal: past, fromHistory: true, refKey }
-      : { meal: value, label, kcal: round50(intake * SPLIT[value]), fromHistory: false, refKey };
+      : { meal: value, label, kcal: round50(intake * (SPLIT[value] ?? 0)), fromHistory: false, refKey };
   });
 }
 

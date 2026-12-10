@@ -6,7 +6,7 @@ import { kcalFor, matchUsed, nutrientsFor, searchPackaged, searchUsda, type Food
 import { useStore } from '@/data/store';
 
 import { Button } from './Button';
-import { C, fmt, s } from './theme';
+import { C, fmt, s, hov } from './theme';
 
 function Picker({ food, meal, onDone }: { food: Food; meal: Meal; onDone: () => void }) {
   const { addEntry } = useStore();
@@ -26,13 +26,13 @@ function Picker({ food, meal, onDone }: { food: Food; meal: Meal; onDone: () => 
     : custom
       ? `${food.name}${qty === 1 ? '' : ` ×${qty}`}`
       : `${food.name}${qty === 1 ? '' : ` ×${qty}`}, ${portion.label}`;
-  const chip = (on: boolean) => ({ paddingHorizontal: 10, minHeight: 36, justifyContent: 'center' as const, borderRadius: 10, borderWidth: 1, borderColor: on ? C.glow : C.line });
+  const chip = (on: boolean) => ({ paddingHorizontal: 10, minHeight: 36, justifyContent: 'center' as const, borderRadius: 10, borderWidth: 1, borderColor: on ? C.coral : C.line, backgroundColor: on ? C.coralSoft : 'transparent' });
   return (
-    <View style={{ backgroundColor: '#0B1510', borderRadius: 12, padding: 10, gap: 8, marginTop: 6 }}>
+    <View style={{ backgroundColor: C.field, borderRadius: 12, padding: 10, gap: 8, marginTop: 6 }}>
       {!custom && <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, opacity: byGrams ? 0.4 : 1 }}>
         {food.portions.map((p, i) => (
           <Pressable key={p.label + i} onPress={() => { setPi(i); setGrams(''); }} accessibilityRole="button" accessibilityState={{ selected: !byGrams && i === pi }} style={chip(!byGrams && i === pi)}>
-            <Text style={{ color: !byGrams && i === pi ? C.glow : C.ink, fontSize: 14 }}>{p.label}</Text>
+            <Text style={{ color: !byGrams && i === pi ? C.coral : C.ink, fontSize: 14 }}>{p.label}</Text>
           </Pressable>
         ))}
       </View>}
@@ -44,12 +44,13 @@ function Picker({ food, meal, onDone }: { food: Food; meal: Meal; onDone: () => 
       {!custom && <View style={[s.row]}>
         <Text style={s.dim}>or</Text>
         <TextInput value={grams} onChangeText={setGrams} placeholder="grams" placeholderTextColor={C.dim} keyboardType="decimal-pad" accessibilityLabel="Grams"
-          style={[s.input, { flexGrow: 0, flexShrink: 0, flexBasis: 110, width: 110, borderColor: byGrams ? C.glow : C.line }]} />
+          style={[s.input, { flexGrow: 0, flexShrink: 0, flexBasis: 110, width: 110, borderColor: byGrams ? C.coral : C.line }]} />
         <Text style={s.dim}>g</Text>
       </View>}
       <Button
         label={`Add ${fmt(kcal)} kcal`}
         primary
+        tone="food"
         onPress={() => {
           addEntry('food', kcal, label.slice(0, 120), meal, { nutrients: nutrientsFor(food, usedGrams), food });
           onDone();
@@ -63,7 +64,8 @@ function Row({ food, meal, open, onToggle, onDone }: { food: Food; meal: Meal; o
   const p = food.portions[0];
   return (
     <View style={{ borderBottomWidth: 1, borderBottomColor: C.line, paddingVertical: 8 }}>
-      <Pressable onPress={onToggle} accessibilityRole="button" style={{ flexDirection: 'row', gap: 10, alignItems: 'center' }}>
+      <Pressable onPress={onToggle} accessibilityRole="button"
+        style={(st) => ({ flexDirection: 'row', gap: 10, alignItems: 'center', borderRadius: 8, backgroundColor: hov(st) ? C.coralSoft : 'transparent' })}>
         <View style={{ flex: 1 }}>
           <Text style={s.body} numberOfLines={2}>{food.name}</Text>
           <Text style={s.dim} numberOfLines={1}>
@@ -82,7 +84,7 @@ function Row({ food, meal, open, onToggle, onDone }: { food: Food; meal: Meal; o
 function QuickChip({ title, kcal, editing, onPress }: { title: string; kcal: number; editing: boolean; onPress: () => void }) {
   return (
     <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={editing ? `Remove ${title}` : `Add ${title}, ${kcal} calories`}
-      style={{ borderWidth: 1, borderColor: editing ? C.coral : C.line, borderRadius: 12, paddingHorizontal: 10, paddingVertical: 6, maxWidth: '100%' }}>
+      style={(st) => ({ borderWidth: 1, borderColor: editing || hov(st) ? C.coral : C.line, borderRadius: 12, paddingHorizontal: 10, paddingVertical: 6, maxWidth: '100%' })}>
       <Text style={{ color: C.ink, fontSize: 14 }} numberOfLines={1}>{editing ? '× ' : ''}{title}</Text>
       <Text style={{ color: C.coral, fontSize: 13 }}>+{fmt(kcal)}</Text>
     </Pressable>
@@ -116,7 +118,7 @@ export function FoodSearch({ meal }: { meal: Meal }) {
       if (c.signal.aborted) return;
       setUsda(a.status === 'fulfilled' ? a.value : []);
       setPackaged(b.status === 'fulfilled' ? b.value : []);
-      if (a.status === 'rejected' && b.status === 'rejected') setErr('Search isn’t reachable right now. You can still add calories directly below.');
+      if (a.status === 'rejected' && b.status === 'rejected') setErr('Search isn’t reachable right now. Check your connection and try again.');
       setBusy(false);
     }, 300);
     return () => { clearTimeout(t); c.abort(); };
@@ -139,9 +141,9 @@ export function FoodSearch({ meal }: { meal: Meal }) {
       <View style={[s.row]}>
         <TextInput value={q} onChangeText={(v) => { setQ(v); setAdded(''); }} placeholder="Search foods (e.g. greek yogurt)" placeholderTextColor={C.dim}
           style={s.input} autoCorrect={false} returnKeyType="search" accessibilityLabel="Search foods" />
-        {busy && <ActivityIndicator color={C.glow} />}
+        {busy && <ActivityIndicator color={C.coral} />}
       </View>
-      {!!added && !q && <Text style={[s.dim, { color: C.glow }]}>{added}</Text>}
+      {!!added && !q && <Text style={[s.dim, { color: C.coral }]}>{added}</Text>}
       {!!err && <Text style={[s.dim, { color: C.coral }]}>{err}</Text>}
       {nothing && <Text style={s.dim}>No matches. Try fewer words, like “chicken breast” instead of “grilled chicken breast with skin”.</Text>}
 
@@ -150,7 +152,7 @@ export function FoodSearch({ meal }: { meal: Meal }) {
           <View style={[s.row, { justifyContent: 'space-between' }]}>
             <Text style={s.dim}>Favorites and recipes</Text>
             <Pressable onPress={() => setEditing(!editing)} accessibilityRole="button" style={{ minHeight: 32, justifyContent: 'center', paddingHorizontal: 4 }}>
-              <Text style={[s.dim, { color: editing ? C.glow : C.dim }]}>{editing ? 'Done' : 'Edit'}</Text>
+              <Text style={[s.dim, { color: editing ? C.coral : C.dim }]}>{editing ? 'Done' : 'Edit'}</Text>
             </Pressable>
           </View>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>

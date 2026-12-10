@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Pressable, Text, TextInput, View } from 'react-native';
 import Swipeable, { type SwipeableMethods } from 'react-native-gesture-handler/ReanimatedSwipeable';
 
-import { MEALS, mealOf, type Entry } from '@/core/clock';
+import { allMeals, mealLabel, mealOf, type Entry, type Meal } from '@/core/clock';
 import { useStore } from '@/data/store';
 
 import { Button } from './Button';
@@ -18,7 +18,7 @@ function Action({ label, color, onPress }: { label: string; color: string; onPre
       accessibilityRole="button"
       accessibilityLabel={label}
       style={({ pressed }) => ({ width: 76, alignItems: 'center', justifyContent: 'center', backgroundColor: color, opacity: pressed ? 0.75 : 1 })}>
-      <Text style={{ color: '#05200F', fontWeight: '700', fontSize: 13 }}>{label}</Text>
+      <Text style={{ color: C.onAccent, fontWeight: '700', fontSize: 13 }}>{label}</Text>
     </Pressable>
   );
 }
@@ -33,7 +33,7 @@ function RecipePicker({ entry, onDone }: { entry: Entry; onDone: (msg: string) =
     onDone(`Added to new recipe “${n}”.`);
   };
   return (
-    <View style={{ backgroundColor: '#0B1510', borderRadius: 12, padding: 10, gap: 8, marginBottom: 8 }}>
+    <View style={{ backgroundColor: C.field, borderRadius: 12, padding: 10, gap: 8, marginBottom: 8 }}>
       <Text style={s.dim}>Add to a recipe</Text>
       {recipes.length > 0 && (
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
@@ -50,7 +50,7 @@ function RecipePicker({ entry, onDone }: { entry: Entry; onDone: (msg: string) =
       )}
       <View style={s.row}>
         <TextInput value={name} onChangeText={setName} placeholder="New recipe name" placeholderTextColor={C.dim} style={s.input} onSubmitEditing={create} accessibilityLabel="New recipe name" />
-        <Button label="Create" onPress={create} disabled={!name.trim()} />
+        <Button label="Create" tone="food" primary onPress={create} disabled={!name.trim()} />
       </View>
       <Pressable onPress={() => onDone('')} accessibilityRole="button" style={{ alignSelf: 'flex-start', minHeight: 32, justifyContent: 'center' }}>
         <Text style={s.dim}>Cancel</Text>
@@ -81,8 +81,8 @@ export function EntryRow({ day, entry }: { day: string; entry: Entry }) {
         renderRightActions={() => (
           <View style={{ flexDirection: 'row' }}>
             <Action label={fav ? 'Unfavorite' : 'Favorite'} color={C.gold} onPress={() => { toggleFavorite(entry); setNote(fav ? 'Removed from favorites.' : 'Saved to favorites.'); ref.current?.close(); }} />
-            {food && <Action label="Recipe" color={C.glow} onPress={() => { setRecipeOpen(true); setNote(''); ref.current?.close(); }} />}
-            <Action label="Remove" color={C.coral} onPress={() => removeEntry(day, entry.id)} />
+            {food && <Action label="Recipe" color={C.coral} onPress={() => { setRecipeOpen(true); setNote(''); ref.current?.close(); }} />}
+            <Action label="Remove" color={C.missLine} onPress={() => removeEntry(day, entry.id)} />
           </View>
         )}>
         <View style={[s.row, { justifyContent: 'space-between', paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: C.line, backgroundColor: C.bg }]}>
@@ -96,7 +96,7 @@ export function EntryRow({ day, entry }: { day: string; entry: Entry }) {
         </View>
       </Swipeable>
       {recipeOpen && <RecipePicker entry={entry} onDone={(m) => { setRecipeOpen(false); setNote(m); }} />}
-      {!!note && <Text style={[s.dim, { color: C.glow, marginTop: 4 }]}>{note}</Text>}
+      {!!note && <Text style={[s.dim, { color: food ? C.coral : C.glow, marginTop: 4 }]}>{note}</Text>}
     </View>
   );
 }
@@ -104,10 +104,24 @@ export function EntryRow({ day, entry }: { day: string; entry: Entry }) {
 type GroupKey = 'food' | 'exercise' | 'all';
 
 /** Entries for one day, grouped. `show` limits to foods (by meal) or exercise. */
-export function LogList({ day, entries, show = 'all', hint }: { day: string; entries: Entry[]; show?: GroupKey; hint?: boolean }) {
+export function LogList({ day, entries, show = 'all', meal, hint, empty }: { day: string; entries: Entry[]; show?: GroupKey; meal?: Meal; hint?: boolean; empty?: string }) {
+  const { meals } = useStore();
   const items = [...entries].sort((a, b) => b.at - a.at);
+  if (meal) {
+    const mine = items.filter((e) => e.kind === 'food' && mealOf(e) === meal);
+    if (!mine.length) return empty ? <Text style={[s.dim, { marginTop: 10 }]}>{empty}</Text> : null;
+    return (
+      <View style={{ marginTop: 8 }}>
+        {mine.map((e) => <EntryRow key={e.id} day={day} entry={e} />)}
+        {hint && <Text style={[s.dim, { marginTop: 6, fontSize: 13 }]}>Swipe an item left to favorite it, add it to a recipe or remove it.</Text>}
+      </View>
+    );
+  }
+  // Built-in and custom meals, plus any meal id an entry uses that is no longer in the list
+  const mealIds = [...allMeals(meals).map((m) => m.value)];
+  for (const e of items) if (e.kind === 'food' && !mealIds.includes(mealOf(e))) mealIds.push(mealOf(e));
   const groups = [
-    ...(show !== 'exercise' ? MEALS.map((m) => ({ key: m.value, title: m.label, sign: '+', items: items.filter((e) => e.kind === 'food' && mealOf(e) === m.value) })) : []),
+    ...(show !== 'exercise' ? mealIds.map((m) => ({ key: m, title: mealLabel(m, meals), sign: '+', items: items.filter((e) => e.kind === 'food' && mealOf(e) === m) })) : []),
     ...(show !== 'food' ? [{ key: 'exercise', title: 'Exercise', sign: '−', items: items.filter((e) => e.kind === 'exercise') }] : []),
   ].filter((g) => g.items.length);
   if (!groups.length) return null;

@@ -4,14 +4,15 @@ import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import {
-  dailyBurn, dayKey, MEALS, mealForTime, mealLabel, overallClock, todayClock,
+  dailyBurn, dayKey, mealForTime, mealLabel, mealTotals, overallClock, todayClock,
   type Days, type Meal, type Profile,
 } from '@/core/clock';
 import { useStore } from '@/data/store';
 import { Button, Segmented } from '@/ui/Button';
 import { FoodSearch } from '@/ui/FoodSearch';
 import { LogList } from '@/ui/LogList';
-import { C, F, fmt, s } from '@/ui/theme';
+import { MealTabs } from '@/ui/MealTabs';
+import { C, F, fmt, hov, s, useThemeMode } from '@/ui/theme';
 
 /** Re-renders `fps` times a second so the digits tick. Kept in a small component so the rest of the screen doesn't. */
 function useNow(fps: number) {
@@ -31,7 +32,7 @@ function Digits({ value, color }: { value: number; color: string }) {
       accessibilityLabel={`${neg ? 'minus ' : ''}${Number(i).toLocaleString('en-US')}`}
       adjustsFontSizeToFit
       numberOfLines={1}
-      style={{ fontFamily: F.digits, color, fontSize: 76, lineHeight: 84, textAlign: 'center', fontVariant: ['tabular-nums'], textShadowColor: color, textShadowRadius: 16 }}>
+      style={{ fontFamily: F.digits, color, fontSize: 76, lineHeight: 84, textAlign: 'center', fontVariant: ['tabular-nums'], textShadowColor: color, textShadowRadius: C.glowRadius }}>
       {neg ? '−' : ''}
       {Number(i).toLocaleString('en-US')}
       <Text style={{ fontSize: 38 }}>.{d}</Text>
@@ -41,7 +42,7 @@ function Digits({ value, color }: { value: number; color: string }) {
 
 function Stat({ value, label }: { value: string; label: string }) {
   return (
-    <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.25)', borderRadius: 12, paddingVertical: 10, paddingHorizontal: 6, alignItems: 'center' }}>
+    <View style={{ flex: 1, backgroundColor: C.segBg, borderRadius: 12, paddingVertical: 10, paddingHorizontal: 6, alignItems: 'center' }}>
       <Text numberOfLines={1} adjustsFontSizeToFit style={{ fontFamily: F.digits, color: C.ink, fontSize: 19 }}>
         {value}
       </Text>
@@ -98,7 +99,7 @@ function Clock({ profile, days, mode }: { profile: Profile; days: Days; mode: 't
 
 function Bar({ frac, color }: { frac: number; color: string }) {
   return (
-    <View style={{ height: 6, borderRadius: 6, backgroundColor: '#05100A', marginTop: 14, overflow: 'hidden' }}>
+    <View style={{ height: 6, borderRadius: 6, backgroundColor: C.track, marginTop: 14, overflow: 'hidden' }}>
       <View style={{ width: `${Math.min(100, frac * 100)}%`, height: '100%', backgroundColor: color, opacity: 0.7 }} />
     </View>
   );
@@ -119,13 +120,14 @@ function CustomRow({ placeholder, color, buttonLabel, onSubmit }: { placeholder:
     <View style={[s.row, { marginTop: 10 }]}>
       <TextInput value={label} onChangeText={setLabel} placeholder={placeholder} placeholderTextColor={C.dim} style={s.input} onSubmitEditing={submit} />
       <TextInput value={kcal} onChangeText={setKcal} placeholder="kcal" placeholderTextColor={C.dim} keyboardType="number-pad" style={[s.input, { flexGrow: 0, flexShrink: 0, flexBasis: 84, width: 84 }]} onSubmitEditing={submit} />
-      <Button label={buttonLabel} onPress={submit} textStyle={{ color }} />
+      <Button label={buttonLabel} onPress={submit} tone="move" textStyle={{ color }} />
     </View>
   );
 }
 
 export default function ClockScreen() {
-  const { profile, days, mode, setMode, setWeight, addEntry, favorites, logFavorite } = useStore();
+  useThemeMode(); // re-render on light/dark switch
+  const { profile, days, mode, setMode, setWeight, addEntry, favorites, logFavorite, meals } = useStore();
   const [w, setW] = useState('');
   const [note, setNote] = useState('');
   const [meal, setMeal] = useState<Meal>(() => mealForTime(new Date()));
@@ -160,22 +162,25 @@ export default function ClockScreen() {
           <Clock profile={profile} days={days} mode={mode} />
         </View>
 
-        <Text style={s.h2}>Eat (adds to the clock)</Text>
-        <View style={[s.row, { marginBottom: 8, flexWrap: 'wrap' }]}>
-          <Text style={s.dim}>Adding to</Text>
-          <Segmented value={meal} onChange={setMeal} options={MEALS} />
+        <View style={[s.row, { alignItems: 'baseline', marginTop: 24, marginBottom: 10 }]}>
+          <Text style={[s.h2, { color: C.coral, marginTop: 0, marginBottom: 0 }]}>Eat</Text>
+          <Text style={s.dim}>adds to the clock</Text>
         </View>
+        <MealTabs value={meal} onChange={setMeal} totals={mealTotals(today)} />
+        <View style={{ height: 8 }} />
         <FoodSearch meal={meal} />
-        <CustomRow placeholder="What (optional)" color={C.coral} buttonLabel="Add" onSubmit={(k, l) => addEntry('food', k, l || mealLabel(meal), meal)} />
-        <LogList day={todayK} entries={entries} show="food" hint />
+        <LogList day={todayK} entries={entries} meal={meal} hint empty={`Nothing in ${mealLabel(meal, meals)} yet today. Search above to add food.`} />
 
-        <Text style={s.h2}>Move (burns it down)</Text>
+        <View style={[s.row, { alignItems: 'baseline', marginTop: 24, marginBottom: 10 }]}>
+          <Text style={[s.h2, { color: C.glow, marginTop: 0, marginBottom: 0 }]}>Move</Text>
+          <Text style={s.dim}>burns it down</Text>
+        </View>
         <CustomRow placeholder="Workout (optional)" color={C.glow} buttonLabel="Log" onSubmit={(k, l) => addEntry('exercise', k, l || 'Workout')} />
         {workoutFavs.length > 0 && (
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 10 }}>
             {workoutFavs.map((f) => (
               <Pressable key={f.id} onPress={() => logFavorite(f, 'snack')} accessibilityRole="button" accessibilityLabel={`Log ${f.label}, ${f.kcal} calories`}
-                style={{ borderWidth: 1, borderColor: C.line, borderRadius: 12, paddingHorizontal: 10, paddingVertical: 6 }}>
+                style={(st) => ({ borderWidth: 1, borderColor: hov(st) ? C.glow : C.line, borderRadius: 12, paddingHorizontal: 10, paddingVertical: 6 })}>
                 <Text style={{ color: C.ink, fontSize: 14 }} numberOfLines={1}>★ {f.label}</Text>
                 <Text style={{ color: C.glow, fontSize: 13 }}>−{fmt(f.kcal)}</Text>
               </Pressable>

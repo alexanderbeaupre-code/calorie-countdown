@@ -1,7 +1,7 @@
 import { Tabs } from 'expo-router';
 import { Platform, Text, type ColorValue } from 'react-native';
 
-import { C } from '@/ui/theme';
+import { C, useThemeMode } from '@/ui/theme';
 
 const icon = (glyph: string) =>
   function TabIcon({ color }: { color: ColorValue }) {
@@ -9,6 +9,7 @@ const icon = (glyph: string) =>
   };
 
 export default function TabLayout() {
+  useThemeMode(); // re-render on light/dark switch
   return (
     <Tabs
       screenOptions={{

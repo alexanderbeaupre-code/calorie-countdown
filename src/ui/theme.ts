@@ -1,43 +1,110 @@
+/**
+ * Colors and shared styles, in a dark and a light version.
+ *
+ * `C` and `s` are live objects: applyTheme() swaps their contents, and every screen
+ * re-renders through ThemeContext, so components keep reading `C.x` / `s.x` as before.
+ * Food is red (coral), exercise is green (glow) in both themes.
+ *
+ * This relies on plain re-renders, so the React Compiler is off (app.json): it would cache
+ * output that reads these objects and miss a theme switch.
+ */
+import { createContext, useContext } from 'react';
 import { StyleSheet } from 'react-native';
 
-export const C = {
+export type ThemeMode = 'dark' | 'light';
+
+const dark = {
   bg: '#08110C',
   panel: '#0F1C15',
   panelHi: '#123222',
   line: '#1F3328',
+  field: '#0B1510', // inputs and inset panels
+  track: '#05100A', // empty part of progress bars
+  segBg: 'rgba(0,0,0,0.3)',
   ink: '#E6F2EA',
   dim: '#8AA596',
-  glow: '#6DFFA0',
+  glow: '#6DFFA0', // exercise, burn, on-track
+  glowSoft: '#1A3A28',
   gold: '#FFD166',
-  coral: '#FF8A6B',
+  coral: '#FF8A6B', // food
+  coralSoft: '#3A1D16',
+  onAccent: '#05200F', // text on a filled green/gold/coral button
   hitBg: '#12402A',
   hitLine: '#2D7A4F',
   bigBg: '#3A3412',
   bigLine: '#8A7322',
   missBg: '#3A1A16',
   missLine: '#7A3329',
+  glowRadius: 16, // glow behind the big clock digits
 };
+
+const light: typeof dark = {
+  bg: '#F4F7F5',
+  panel: '#FFFFFF',
+  panelHi: '#E6F4EC',
+  line: '#D5DFD9',
+  field: '#FFFFFF',
+  track: '#E3EAE6',
+  segBg: '#E7EDEA',
+  ink: '#0D1A13',
+  dim: '#566B5F',
+  glow: '#0A9A4A',
+  glowSoft: '#D6F2E1',
+  gold: '#A86B00',
+  coral: '#D8382A',
+  coralSoft: '#FBE3DF',
+  onAccent: '#FFFFFF',
+  hitBg: '#DDF3E5',
+  hitLine: '#7CC79A',
+  bigBg: '#FBF0D6',
+  bigLine: '#D9AE52',
+  missBg: '#FBE2DE',
+  missLine: '#E89A8F',
+  glowRadius: 0,
+};
+
+export const C = { ...dark };
 
 export const F = { digits: 'ChakraPetch_600SemiBold', label: 'ChakraPetch_500Medium' };
 
 export const fmt = (n: number) => Math.round(n).toLocaleString('en-US');
 export const signed = (n: number) => `${n > 0 ? '+' : n < 0 ? '−' : ''}${fmt(Math.abs(n))}`;
 
-export const s = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: C.bg },
-  scroll: { padding: 16, paddingBottom: 48, width: '100%', maxWidth: 640, alignSelf: 'center', gap: 4 },
-  h1: { fontFamily: F.digits, fontSize: 24, color: C.ink },
-  h2: { fontFamily: F.digits, fontSize: 19, color: C.ink, marginTop: 24, marginBottom: 10 },
-  body: { color: C.ink, fontSize: 16, lineHeight: 23 },
-  dim: { color: C.dim, fontSize: 14, lineHeight: 20 },
-  card: { backgroundColor: C.panel, borderColor: C.line, borderWidth: 1, borderRadius: 16, padding: 14 },
-  row: { flexDirection: 'row', gap: 8, alignItems: 'center' },
-  input: {
-    flex: 1, minWidth: 0, minHeight: 46, borderRadius: 12, borderWidth: 1, borderColor: C.line, backgroundColor: '#0B1510',
-    color: C.ink, paddingHorizontal: 12, fontSize: 16,
-  },
-  btn: { minHeight: 44, borderRadius: 12, borderWidth: 1, borderColor: C.line, backgroundColor: C.panel, paddingHorizontal: 14, alignItems: 'center', justifyContent: 'center' },
-  btnText: { color: C.ink, fontSize: 16, fontWeight: '600' },
-  primary: { backgroundColor: C.glow, borderColor: C.glow },
-  primaryText: { color: '#05200F', fontWeight: '700', fontSize: 16 },
-});
+const makeStyles = () =>
+  StyleSheet.create({
+    screen: { flex: 1, backgroundColor: C.bg },
+    scroll: { padding: 16, paddingBottom: 48, width: '100%', maxWidth: 640, alignSelf: 'center', gap: 4 },
+    h1: { fontFamily: F.digits, fontSize: 24, color: C.ink },
+    h2: { fontFamily: F.digits, fontSize: 19, color: C.ink, marginTop: 24, marginBottom: 10 },
+    body: { color: C.ink, fontSize: 16, lineHeight: 23 },
+    dim: { color: C.dim, fontSize: 14, lineHeight: 20 },
+    card: { backgroundColor: C.panel, borderColor: C.line, borderWidth: 1, borderRadius: 16, padding: 14 },
+    row: { flexDirection: 'row', gap: 8, alignItems: 'center' },
+    input: {
+      flex: 1, minWidth: 0, minHeight: 46, borderRadius: 12, borderWidth: 1, borderColor: C.line, backgroundColor: C.field,
+      color: C.ink, paddingHorizontal: 12, fontSize: 16,
+    },
+    btn: { minHeight: 44, borderRadius: 12, borderWidth: 1, borderColor: C.line, backgroundColor: C.panel, paddingHorizontal: 14, alignItems: 'center', justifyContent: 'center' },
+    btnText: { color: C.ink, fontSize: 16, fontWeight: '600' },
+    primary: { backgroundColor: C.glow, borderColor: C.glow },
+    primaryText: { color: C.onAccent, fontWeight: '700', fontSize: 16 },
+  });
+
+export const s = { ...makeStyles() };
+
+let current: ThemeMode = 'dark';
+
+/** Switch palettes in place. Call before the re-render (ThemeContext value change) that should show it. */
+export function applyTheme(mode: ThemeMode) {
+  if (mode === current) return;
+  current = mode;
+  Object.assign(C, mode === 'light' ? light : dark);
+  Object.assign(s, makeStyles());
+}
+
+export const ThemeContext = createContext<ThemeMode>('dark');
+/** Subscribe a component to theme changes (re-renders it when the theme switches). */
+export const useThemeMode = () => useContext(ThemeContext);
+
+/** Whether a Pressable is hovered (web only; always false on phones). */
+export const hov = (state: object) => !!(state as { hovered?: boolean }).hovered;
