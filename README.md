@@ -1,56 +1,70 @@
-# Welcome to your Expo app 👋
+# Countdown Calorie
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+Your goal weight, turned into a live calorie countdown.
 
-## Get started
+- **Today** — each midnight the clock resets to your daily deficit target and ticks down as your body burns energy. Food adds to it, exercise takes it off. Finish the day at zero or below and you made your deficit.
+- **Overall goal** — total calories between your trend weight and your goal weight, ticking down live, with a projected goal date.
+- **Calendar** — every day's final number. Weigh-ins rewrite history with what the scale says really happened, and calibrate your real daily burn.
 
-1. Install dependencies
+Works without logging food (weigh-ins alone drive the overall clock and the scale-adjusted calendar), and is built to sit on top of any calorie tracker through Apple Health / Health Connect.
 
-   ```bash
-   npm install
-   ```
+## Stack
 
-2. Start the app
+| Piece | What | Why |
+| --- | --- | --- |
+| App | [Expo](https://expo.dev) SDK 58, React Native, Expo Router, TypeScript | One codebase for iPhone, Android and web |
+| Data | [Supabase](https://supabase.com) (Postgres + auth) | Row-level security, email sign-in, free tier |
+| Web hosting | [Vercel](https://vercel.com) | Preview link for every push, stable dev URL |
 
-   ```bash
-   npx expo start
-   ```
+The app is **local-first**: it saves everything on the device and works with no account and no Supabase keys. Signing in adds backup and sync.
 
-In the output, you'll find options to open the app in a
+## Project layout
 
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
-
-You can start developing by editing the files inside the **src/app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
-
-## Get a fresh project
-
-When you're ready, run:
-
-```bash
-npm run reset-project
+```
+src/core/clock.ts        All the math (daily clock, overall clock, trend weight, calibration, safety rules). Pure, tested.
+src/data/store.tsx       App state: local storage + Supabase sync
+src/lib/supabase.ts      Supabase client (null when keys aren't set)
+src/app/(tabs)/          Screens: index (clock), calendar, settings
+supabase/migrations/     Database schema with row-level security
+tests/clock.test.ts      Unit tests for src/core/clock.ts
 ```
 
-This command will move the starter code to the **example** directory and create a blank **src/app** directory where you can start developing.
+## Run it
 
-### Other setup steps
+```sh
+npm install
+npm test            # math unit tests
+npm run typecheck
+npx expo start      # press w for web, or scan the QR code with Expo Go
+```
 
-- To set up ESLint for linting, run `npx expo lint`, or follow our guide on ["Using ESLint and Prettier"](https://docs.expo.dev/guides/using-eslint/)
-- If you'd like to set up unit testing, follow our guide on ["Unit Testing with Jest"](https://docs.expo.dev/develop/unit-testing/)
-- Learn more about the TypeScript setup in this template in our guide on ["Using TypeScript"](https://docs.expo.dev/guides/typescript/)
+## Set up the services (about 15 minutes)
 
-## Learn more
+### 1. GitHub
+Create a **private** repo (e.g. `countdown-calorie`) under your personal account and push this folder.
 
-To learn more about developing your project with Expo, look at the following resources:
+### 2. Supabase
+1. Create a project at supabase.com (free tier is fine).
+2. **SQL editor** → paste and run `supabase/migrations/0001_init.sql`.
+3. **Authentication → Sign In / Providers → Email**: keep Email enabled.
+4. **Authentication → Emails → Magic Link** template: make sure it includes `{{ .Token }}` so users get a 6-digit code, e.g. `Your Countdown Calorie code is {{ .Token }}`. (The app signs in with a code, so no deep links are needed.)
+5. **Project Settings → API**: copy the project URL and the publishable (anon) key into `.env.local` (see `.env.example`).
 
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
+The publishable key is safe in the app: row-level security means each user can only read and write their own rows.
 
-## Join the community
+### 3. Vercel (development URL)
+1. Import the GitHub repo at vercel.com/new. `vercel.json` already sets the build (`expo export -p web` → `dist`).
+2. Add the two `EXPO_PUBLIC_SUPABASE_*` variables under **Settings → Environment Variables**.
+3. Every push gets a preview URL; the main branch gets your stable dev URL. Open it on your phone and "Add to Home Screen".
 
-Join our community of developers creating universal apps.
+## Roadmap
 
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+1. **Now:** web dev build on Vercel, manual logging, weigh-ins, calendar, sync.
+2. **Native iPhone build** (Expo dev build via `eas build`): read Dietary Energy, Active Energy and Body Mass from Apple Health so the clock works with MyFitnessPal, Cronometer, Lose It!, MacroFactor and smart scales automatically. The `entries.source` / `external_id` columns are ready for this.
+3. **Lock Screen widget / Live Activity** showing the countdown.
+4. **Android** via Health Connect (same codebase).
+5. Later: photo logging, and the Foodlings game as a separate project sharing `src/core`.
+
+## Safety
+
+The app refuses goals below the goal-weight check, deficits faster than about 1% of body weight per week, and plans that leave less than 1,500 kcal/day (men) or 1,200 kcal/day (women). It is for adults 18+ and gives estimates, not medical advice.

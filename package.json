@@ -3,7 +3,9 @@
   "version": "1.0.0",
   "main": "expo-router/entry",
   "dependencies": {
+    "@expo-google-fonts/chakra-petch": "^0.4.1",
     "@expo/ui": "~58.1.1",
+    "@supabase/supabase-js": "^2.120.0",
     "expo": "~58.1.2",
     "expo-constants": "~58.0.16",
     "expo-device": "~58.0.5",
@@ -13,6 +15,7 @@
     "expo-linking": "~58.0.17",
     "expo-router": "~58.0.35",
     "expo-splash-screen": "~58.0.15",
+    "expo-sqlite": "~58.0.18",
     "expo-status-bar": "~58.0.6",
     "expo-symbols": "~58.0.5",
     "expo-system-ui": "~58.0.7",
@@ -33,11 +36,13 @@
   },
   "scripts": {
     "start": "expo start",
-    "reset-project": "node ./scripts/reset-project.js",
     "android": "expo start --android",
     "ios": "expo start --ios",
     "web": "expo start --web",
-    "lint": "expo lint"
+    "lint": "expo lint",
+    "test": "node --test tests/clock.test.ts",
+    "typecheck": "tsc --noEmit",
+    "build:web": "expo export -p web"
   },
   "private": true
 }

@@ -1,0 +1,69 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  addDays, calibrateBurn, checkProfile, dayKey, endOfDayLogged, endOfDayScale, formulaBurn,
+  overallClock, todayClock, trendWeights, type Days, type Profile,
+} from '../src/core/clock.ts';
+
+const P: Profile = { weightLb: 165, goalLb: 155, heightIn: 67, age: 37, sex: 'm', activity: 1.2, deficitTarget: 300, burnOverride: null };
+const food = (kcal: number) => ({ id: String(Math.random()), kind: 'food' as const, kcal, label: '', at: 0 });
+const ex = (kcal: number) => ({ id: String(Math.random()), kind: 'exercise' as const, kcal, label: '', at: 0 });
+
+test('formula burn matches Mifflin–St Jeor', () => {
+  assert.equal(formulaBurn(P), 1958);
+});
+
+test('safety rules', () => {
+  assert.equal(checkProfile(P).ok, true);
+  assert.equal(checkProfile({ ...P, goalLb: 170 }).ok, false);
+  assert.equal(checkProfile({ ...P, deficitTarget: 900 }).ok, false); // > 1%/week
+  assert.equal(checkProfile({ ...P, deficitTarget: 500, activity: 1.2, weightLb: 130, heightIn: 60, goalLb: 120 }).ok, false); // under intake floor
+  assert.equal(checkProfile({ ...P, age: 16 }).ok, false);
+});
+
+test('daily clock: midnight starts at target, food adds, exercise subtracts', () => {
+  const mid = new Date(2026, 11, 10, 0, 0, 0);
+  assert.equal(Math.round(todayClock(P, undefined, mid).value), 300);
+  const noon = new Date(2026, 11, 10, 12, 0, 0);
+  const t = todayClock(P, { entries: [food(800), ex(100)] }, noon);
+  assert.equal(Math.round(t.value), Math.round(300 - 1958 / 2 + 800 - 100));
+  // eat exactly roomToEat more → finish at zero
+  assert.equal(Math.round(t.value + t.roomToEat - t.burnLeft), 0);
+});
+
+test('end of day as logged', () => {
+  assert.equal(endOfDayLogged(P, { entries: [] }), null);
+  assert.equal(endOfDayLogged(P, { entries: [food(1658)] }), 0); // ate burn − target → exactly zero
+});
+
+test('trend spreads weigh-ins across gaps and damps swings', () => {
+  const days: Days = { '2026-12-01': { entries: [], weightLb: 170 }, '2026-12-03': { entries: [], weightLb: 165 } };
+  const t = trendWeights(days);
+  assert.equal(t['2026-12-01'], 170);
+  assert.equal(t['2026-12-03'], 169); // moved 20% of the 5 lb drop
+  assert.equal(t['2026-12-02'], 169.5); // halfway between
+  assert.equal(t['2026-12-04'], undefined); // no trend after the last weigh-in
+  assert.equal(Math.round(endOfDayScale(P, t, '2026-12-02')!), Math.round(300 - 0.5 * 3500));
+});
+
+test('overall: single weigh-in today → (weight − goal) × 3500 minus today so far', () => {
+  const now = new Date(2026, 11, 10, 0, 0, 1);
+  const days: Days = { [dayKey(now)]: { entries: [], weightLb: 165 } };
+  const o = overallClock(P, days, now);
+  assert.ok(Math.abs(o.remaining - 35000) < 1);
+  assert.equal(o.paceFromScale, false);
+});
+
+test('calibration recovers a real burn lower than the formula', () => {
+  const today = '2026-12-31';
+  const days: Days = {};
+  let w = 170;
+  for (let i = 30; i >= 1; i--) {
+    const k = addDays(today, -i);
+    w -= (2300 - 1900) / 3500; // real burn 2,300, eating 1,900
+    days[k] = { entries: [food(1900)], weightLb: w };
+  }
+  const c = calibrateBurn(days, today)!;
+  assert.ok(c, 'calibration available');
+  assert.ok(Math.abs(c.realBurn - 2300) <= 60, `got ${c.realBurn}`);
+});

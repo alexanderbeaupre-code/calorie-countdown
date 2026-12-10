@@ -1,0 +1,222 @@
+/**
+ * Countdown Calorie — core math.
+ *
+ * Pure functions only: no React, no storage, no network. Everything the app shows
+ * (the live clock, the calendar, the scale check) is computed here so it can be
+ * unit-tested and later reused by a widget or a server job.
+ *
+ * Units: pounds, inches, kcal. 1 lb of body weight ≈ 3,500 kcal.
+ */
+
+export const KCAL_PER_LB = 3500;
+const DAY_MS = 86_400_000;
+
+export type Sex = 'm' | 'f';
+
+export type Profile = {
+  weightLb: number; // weight when the profile was last saved
+  goalLb: number;
+  heightIn: number;
+  age: number;
+  sex: Sex;
+  activity: number; // multiplier, 1.2–1.725
+  deficitTarget: number; // kcal per day the daily clock starts at
+  burnOverride: number | null; // calibrated daily burn, replaces the formula when set
+};
+
+export type Entry = {
+  id: string;
+  kind: 'food' | 'exercise';
+  kcal: number;
+  label: string;
+  at: number; // epoch ms
+};
+
+export type DayLog = {
+  entries: Entry[];
+  weightLb?: number; // weigh-in for that day, if any
+};
+
+/** Map of local date key (YYYY-MM-DD) to that day's log. */
+export type Days = Record<string, DayLog>;
+
+/* ---------------- dates (local time) ---------------- */
+
+const pad = (n: number) => String(n).padStart(2, '0');
+export const dayKey = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+export const parseKey = (k: string) => {
+  const [y, m, d] = k.split('-').map(Number);
+  return new Date(y, m - 1, d);
+};
+export const addDays = (k: string, n: number) => {
+  const d = parseKey(k);
+  d.setDate(d.getDate() + n);
+  return dayKey(d);
+};
+export const daysBetween = (a: string, b: string) => Math.round((parseKey(b).getTime() - parseKey(a).getTime()) / DAY_MS);
+
+/** Fraction of the local day that has passed at `now` (0–1). */
+export function dayFraction(now: Date): number {
+  const mid = new Date(now);
+  mid.setHours(0, 0, 0, 0);
+  const next = new Date(mid);
+  next.setDate(next.getDate() + 1); // handles 23/25-hour DST days
+  return (now.getTime() - mid.getTime()) / (next.getTime() - mid.getTime());
+}
+
+/* ---------------- energy ---------------- */
+
+/** Mifflin–St Jeor resting rate × activity multiplier. */
+export function formulaBurn(p: Pick<Profile, 'weightLb' | 'heightIn' | 'age' | 'sex' | 'activity'>): number {
+  const kg = p.weightLb * 0.453592;
+  const cm = p.heightIn * 2.54;
+  const bmr = 10 * kg + 6.25 * cm - 5 * p.age + (p.sex === 'm' ? 5 : -161);
+  return Math.round(bmr * p.activity);
+}
+
+export const dailyBurn = (p: Profile) => p.burnOverride ?? formulaBurn(p);
+
+export const minIntake = (sex: Sex) => (sex === 'm' ? 1500 : 1200);
+
+/** Max daily deficit we allow: about 1% of body weight per week. */
+export const maxDeficit = (weightLb: number) => Math.round((weightLb * 0.01 * KCAL_PER_LB) / 7);
+
+export type ProfileCheck = { ok: true; burn: number } | { ok: false; burn: number; reason: string };
+
+/** Safety rules for a profile. The app refuses to save one that fails. */
+export function checkProfile(p: Profile): ProfileCheck {
+  const burn = dailyBurn(p);
+  if (!(p.weightLb > 50 && p.goalLb > 50 && p.heightIn > 36 && p.age >= 18 && p.deficitTarget > 0)) {
+    return { ok: false, burn, reason: 'Fill in every field. Countdown Calorie is for adults 18 and over.' };
+  }
+  if (p.goalLb >= p.weightLb) return { ok: false, burn, reason: 'Goal must be below your current weight.' };
+  const max = maxDeficit(p.weightLb);
+  if (p.deficitTarget > max) {
+    return { ok: false, burn, reason: `A ${p.deficitTarget} kcal daily deficit is faster than about 1% of body weight a week. Keep it at ${max} or less.` };
+  }
+  if (burn - p.deficitTarget < minIntake(p.sex)) {
+    return { ok: false, burn, reason: `That leaves under ${minIntake(p.sex)} kcal a day to eat, too low without medical supervision.` };
+  }
+  return { ok: true, burn };
+}
+
+const sum = (xs: Entry[], kind: Entry['kind']) => xs.reduce((a, e) => (e.kind === kind ? a + e.kcal : a), 0);
+export const eaten = (d?: DayLog) => (d ? sum(d.entries, 'food') : 0);
+export const exercised = (d?: DayLog) => (d ? sum(d.entries, 'exercise') : 0);
+export const hasFood = (d?: DayLog) => !!d && d.entries.some((e) => e.kind === 'food');
+
+/* ---------------- the daily clock ---------------- */
+
+/**
+ * The daily clock starts each midnight at the deficit target and ticks down at the
+ * burn rate. Food adds to it, exercise takes it off. Ending the day at ≤ 0 means the
+ * deficit was made.
+ */
+export function todayClock(p: Profile, today: DayLog | undefined, now: Date) {
+  const burn = dailyBurn(p);
+  const frac = dayFraction(now);
+  const value = p.deficitTarget - burn * frac + eaten(today) - exercised(today);
+  const burnLeft = burn * (1 - frac);
+  /** How much more can be eaten today and still finish at zero. */
+  const roomToEat = burnLeft - value;
+  return { value, frac, burnLeft, roomToEat, perSecond: burn / 86400 };
+}
+
+/** Final clock number of a finished day, from what was logged. Null if no food was logged. */
+export function endOfDayLogged(p: Profile, d: DayLog | undefined): number | null {
+  if (!hasFood(d)) return null;
+  return p.deficitTarget - (dailyBurn(p) + exercised(d) - eaten(d));
+}
+
+/* ---------------- weight trend ---------------- */
+
+/**
+ * Smoothed "trend weight" per day. Each weigh-in moves the trend 20% of the way toward
+ * the reading (so a 3 lb water swing moves it 0.6 lb), and the change between weigh-ins
+ * is spread evenly across the days in between. Days before the first or after the last
+ * weigh-in have no trend.
+ */
+export function trendWeights(days: Days): Record<string, number> {
+  const keys = Object.keys(days)
+    .filter((k) => days[k].weightLb)
+    .sort();
+  const out: Record<string, number> = {};
+  if (!keys.length) return out;
+  let t = days[keys[0]].weightLb!;
+  const pts = keys.map((k, i) => {
+    if (i) t = t + 0.2 * (days[k].weightLb! - t);
+    return [k, t] as const;
+  });
+  out[pts[0][0]] = pts[0][1];
+  for (let i = 1; i < pts.length; i++) {
+    const [k0, t0] = pts[i - 1];
+    const [k1, t1] = pts[i];
+    const n = daysBetween(k0, k1);
+    for (let j = 1; j <= n; j++) out[addDays(k0, j)] = t0 + ((t1 - t0) * j) / n;
+  }
+  return out;
+}
+
+/** Final clock number of a day as the scale saw it: target minus the deficit the trend shows. */
+export function endOfDayScale(p: Profile, trend: Record<string, number>, k: string): number | null {
+  const prev = trend[addDays(k, -1)];
+  const cur = trend[k];
+  if (prev == null || cur == null) return null;
+  return p.deficitTarget - (prev - cur) * KCAL_PER_LB;
+}
+
+/**
+ * Real daily burn implied by the scale: average logged intake (net of exercise) plus the
+ * deficit the trend weight shows, over the last `window` days. Needs 10+ days with food
+ * logged and a trend across them.
+ */
+export function calibrateBurn(days: Days, todayKey: string, window = 28) {
+  const trend = trendWeights(days);
+  const ks: string[] = [];
+  for (let i = window; i >= 1; i--) {
+    const k = addDays(todayKey, -i);
+    if (trend[k] != null && trend[addDays(k, -1)] != null) ks.push(k);
+  }
+  const logged = ks.filter((k) => hasFood(days[k]));
+  if (logged.length < 10) return null;
+  const lostLb = trend[addDays(ks[0], -1)] - trend[ks[ks.length - 1]];
+  const deficitPerDay = (lostLb * KCAL_PER_LB) / ks.length;
+  const intake = logged.reduce((a, k) => a + eaten(days[k]) - exercised(days[k]), 0) / logged.length;
+  return { realBurn: Math.round((intake + deficitPerDay) / 10) * 10, days: ks.length, lostLb, deficitPerDay };
+}
+
+/* ---------------- the overall clock ---------------- */
+
+/**
+ * Calories left to the goal weight, live. Starts from the latest trend weight, then
+ * subtracts each day's deficit since that weigh-in (logged if food was logged, the
+ * target otherwise) and today's deficit so far.
+ */
+export function overallClock(p: Profile, days: Days, now: Date) {
+  const tk = dayKey(now);
+  const trend = trendWeights(days);
+  const weighKeys = Object.keys(days)
+    .filter((k) => days[k].weightLb)
+    .sort();
+  const last = weighKeys[weighKeys.length - 1];
+  const fromLb = last && trend[last] != null ? trend[last] : p.weightLb;
+  let since = 0;
+  if (last) {
+    for (let k = addDays(last, 1); k < tk; k = addDays(k, 1)) {
+      const d = days[k];
+      since += hasFood(d) ? dailyBurn(p) + exercised(d) - eaten(d) : p.deficitTarget;
+    }
+  }
+  const t = todayClock(p, days[tk], now);
+  const todaySoFar = p.deficitTarget - t.value; // deficit achieved so far today
+  const remaining = Math.max(0, (fromLb - p.goalLb) * KCAL_PER_LB - since - todaySoFar);
+
+  const startLb = weighKeys.length ? days[weighKeys[0]].weightLb! : p.weightLb;
+  const lbToGo = remaining / KCAL_PER_LB;
+  const progress = Math.min(1, Math.max(0, (startLb - p.goalLb - lbToGo) / Math.max(0.1, startLb - p.goalLb)));
+
+  const cal = calibrateBurn(days, tk);
+  const pacePerDay = cal ? Math.max(50, cal.deficitPerDay) : p.deficitTarget;
+  const goalDate = new Date(now.getTime() + (remaining / pacePerDay) * DAY_MS);
+  return { remaining, lbToGo, progress, pacePerDay, paceFromScale: !!cal, goalDate, trendLb: fromLb };
+}
