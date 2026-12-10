@@ -7,6 +7,7 @@ import { checkProfile, formulaBurn, KCAL_PER_LB, type Profile, type Sex } from '
 import { useStore } from '@/data/store';
 import { supabase } from '@/lib/supabase';
 import { Button, Segmented } from '@/ui/Button';
+import { CronometerImport } from '@/ui/CronometerImport';
 import { C, fmt, hov, s, useThemeMode } from '@/ui/theme';
 
 const ACTIVITY = [
@@ -145,6 +146,9 @@ export default function SettingsScreen() {
         </View>
 
         <Account />
+
+        <Text style={s.h2}>Import from Cronometer</Text>
+        <CronometerImport />
         <Text style={[s.dim, { marginTop: 24 }]}>
           Calorie Countdown gives estimates, not medical advice. Talk to a doctor before starting a diet if you have a health condition, are pregnant, or have a history of disordered eating.
         </Text>

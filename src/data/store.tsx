@@ -10,6 +10,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 
 import { mealForTime, mealId, MEALS, todayKey, type Days, type Entry, type Favorite, type Meal, type MealDef, type Profile, type Recipe } from '@/core/clock';
 import { addNutrients, cleanNutrients, type Nutrients } from '@/core/nutrients';
+import type { CronometerImport } from '@/core/cronometer';
 import { customFood, recordUse, type Food, type UsedFood } from '@/data/foods';
 import { storage } from '@/lib/local-storage';
 import { supabase } from '@/lib/supabase';
@@ -73,7 +74,7 @@ async function pull(userId: string): Promise<Saved | null> {
   if (!supabase) return null;
   const [p, e, w] = await Promise.all([
     supabase.from('profiles').select('*').eq('user_id', userId).maybeSingle(),
-    supabase.from('entries').select('id,day,kind,kcal,label,logged_at,meal,nutrients').eq('user_id', userId),
+    supabase.from('entries').select('id,day,kind,kcal,label,logged_at,meal,nutrients,source').eq('user_id', userId),
     supabase.from('weigh_ins').select('day,weight_lb').eq('user_id', userId),
   ]);
   if (p.error || e.error || w.error) throw p.error ?? e.error ?? w.error;
@@ -81,7 +82,7 @@ async function pull(userId: string): Promise<Saved | null> {
   const days: Days = {};
   const day = (k: string) => (days[k] ??= { entries: [] });
   for (const r of e.data ?? []) {
-    day(r.day).entries.push({ id: r.id, kind: r.kind, kcal: r.kcal, label: r.label, at: new Date(r.logged_at).getTime(), meal: r.meal ?? undefined, nutrients: cleanNutrients(r.nutrients) });
+    day(r.day).entries.push({ id: r.id, kind: r.kind, kcal: r.kcal, label: r.label, at: new Date(r.logged_at).getTime(), meal: r.meal ?? undefined, nutrients: cleanNutrients(r.nutrients), ...(r.source === 'cronometer' ? { source: 'cronometer' as const } : {}) });
   }
   for (const r of w.data ?? []) day(r.day).weightLb = Number(r.weight_lb);
   const row = p.data as ProfileRow;
@@ -99,13 +100,19 @@ async function pushAll(userId: string, s: Saved) {
   if (!supabase || !s.profile) return;
   await supabase.from('profiles').upsert({ ...toRow(userId, s.profile, s.mode), favorites: s.favorites, recipes: s.recipes, history: s.history, meals: s.meals });
   const entries = Object.entries(s.days).flatMap(([day, d]) =>
-    d.entries.map((e) => ({ id: e.id, user_id: userId, day, kind: e.kind, kcal: e.kcal, label: e.label, logged_at: new Date(e.at).toISOString(), meal: e.meal ?? null, nutrients: e.nutrients ?? null })),
+    d.entries.map((e) => ({ id: e.id, user_id: userId, day, kind: e.kind, kcal: e.kcal, label: e.label, logged_at: new Date(e.at).toISOString(), meal: e.meal ?? null, nutrients: e.nutrients ?? null, source: e.source ?? 'manual' })),
   );
-  if (entries.length) await supabase.from('entries').upsert(entries);
+  for (let i = 0; i < entries.length; i += 500) {
+    const { error } = await supabase.from('entries').upsert(entries.slice(i, i + 500));
+    if (error) throw error;
+  }
   const weighs = Object.entries(s.days)
     .filter(([, d]) => d.weightLb)
     .map(([day, d]) => ({ user_id: userId, day, weight_lb: d.weightLb! }));
-  if (weighs.length) await supabase.from('weigh_ins').upsert(weighs);
+  for (let i = 0; i < weighs.length; i += 500) {
+    const { error } = await supabase.from('weigh_ins').upsert(weighs.slice(i, i + 500));
+    if (error) throw error;
+  }
 }
 
 /* ---------- context ---------- */
@@ -129,11 +136,17 @@ type Store = Saved & {
   removeMeal: (id: Meal) => void;
   setTheme: (t: ThemeMode) => void;
   /** Change when the day starts and when the kitchen closes (saved immediately). */
+  /** Merge a Cronometer import. Returns what was added. */
+  importCronometer: (data: CronometerImport, opts: { skipLoggedDays: boolean }) => Promise<ImportResult>;
+  /** Remove every entry that came from a Cronometer import. */
+  removeImported: () => void;
   setSchedule: (patch: { dayStartHour?: number; kitchenClose?: number | null }) => void;
   setWeight: (lb: number) => void;
   applyBurn: (kcal: number | null) => void;
   signOut: () => Promise<void>;
 };
+
+export type ImportResult = { days: number; entries: number; weighIns: number; skippedDays: number; synced: boolean; error?: string };
 
 const Ctx = createContext<Store | null>(null);
 
@@ -280,6 +293,84 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         return value;
       },
       removeMeal: (mid) => setLists({ meals: stateRef.current.meals.filter((m) => m.value !== mid) }),
+      importCronometer: async (data, { skipLoggedDays }) => {
+        const cur = stateRef.current;
+        const days: Days = { ...cur.days };
+        const changed: string[] = [];
+        let entries = 0, weighIns = 0, skippedDays = 0;
+        for (const [k, inc] of Object.entries(data.days)) {
+          const have = days[k] ?? { entries: [] };
+          const own = have.entries.filter((e) => e.source !== 'cronometer');
+          const skip = skipLoggedDays && own.length > 0 && inc.entries.length > 0;
+          if (skip) skippedDays++;
+          const next = {
+            ...have,
+            // Re-importing replaces earlier imported entries for that day; the user's own entries stay
+            entries: skip ? have.entries : [...own, ...inc.entries],
+            weightLb: have.weightLb ?? inc.weightLb,
+          };
+          if (!skip) entries += inc.entries.length;
+          if (have.weightLb == null && inc.weightLb != null) weighIns++;
+          if (!skip || next.weightLb !== have.weightLb) {
+            days[k] = next;
+            changed.push(k);
+          }
+        }
+        // Cronometer foods become "used before" in search, most-logged first
+        let history = cur.history;
+        for (const f of [...data.foods].slice(0, 200).reverse()) {
+          const food = customFood(f.label, f.kcal, f.nutrients);
+          const prev = history.find((h) => h.key === food.key);
+          history = [{ ...food, count: (prev?.count ?? 0) + f.count, lastUsed: Math.max(prev?.lastUsed ?? 0, f.lastUsed) }, ...history.filter((h) => h.key !== food.key)];
+        }
+        history = history.sort((a, b) => b.lastUsed - a.lastUsed).slice(0, 300);
+        const meals = [...cur.meals, ...data.meals.filter((m) => !cur.meals.some((x) => x.value === m.value))].slice(0, 12);
+        setState((s) => ({ ...s, days, history, meals }));
+
+        const result: ImportResult = { days: changed.length, entries, weighIns, skippedDays, synced: false };
+        if (!supabase || !userId) return result;
+        try {
+          const rows = changed.flatMap((k) =>
+            days[k].entries.filter((e) => e.source === 'cronometer').map((e) => ({
+              id: e.id, user_id: userId, day: k, kind: e.kind, kcal: e.kcal, label: e.label, logged_at: new Date(e.at).toISOString(),
+              meal: e.meal ?? null, nutrients: e.nutrients ?? null, source: 'cronometer',
+            })),
+          );
+          for (let i = 0; i < rows.length; i += 500) {
+            const { error } = await supabase.from('entries').upsert(rows.slice(i, i + 500));
+            if (error) throw error;
+          }
+          // Drop imported rows a re-import no longer has (same day, different file)
+          const keep = new Set(rows.map((r) => r.id));
+          const { data: old, error: oldErr } = await supabase.from('entries').select('id,day').eq('user_id', userId).eq('source', 'cronometer');
+          if (oldErr) throw oldErr;
+          const stale = (old ?? []).filter((r) => changed.includes(r.day) && !keep.has(r.id)).map((r) => r.id);
+          for (let i = 0; i < stale.length; i += 200) {
+            const { error } = await supabase.from('entries').delete().in('id', stale.slice(i, i + 200));
+            if (error) throw error;
+          }
+          const weighs = changed.filter((k) => days[k].weightLb != null).map((k) => ({ user_id: userId, day: k, weight_lb: days[k].weightLb! }));
+          for (let i = 0; i < weighs.length; i += 500) {
+            const { error } = await supabase.from('weigh_ins').upsert(weighs.slice(i, i + 500));
+            if (error) throw error;
+          }
+          const { error } = await supabase.from('profiles').update({ history, meals }).eq('user_id', userId);
+          if (error) throw error;
+          setSyncError(null);
+          return { ...result, synced: true };
+        } catch (e) {
+          const msg = e instanceof Error ? e.message : 'Sync failed';
+          setSyncError(msg);
+          return { ...result, error: msg };
+        }
+      },
+      removeImported: () => {
+        setState((s) => ({
+          ...s,
+          days: Object.fromEntries(Object.entries(s.days).map(([k, d]) => [k, { ...d, entries: d.entries.filter((e) => e.source !== 'cronometer') }])),
+        }));
+        remote((id) => supabase!.from('entries').delete().eq('user_id', id).eq('source', 'cronometer'));
+      },
       setSchedule: (patch) => {
         if (!stateRef.current.profile) return;
         setState((s) => ({ ...s, profile: s.profile && { ...s.profile, ...patch } }));

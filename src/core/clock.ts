@@ -57,6 +57,7 @@ export type Entry = {
   at: number; // epoch ms
   meal?: Meal; // food only
   nutrients?: Nutrients; // amounts for this entry, when the food came from search
+  source?: 'cronometer'; // set for entries imported from another app
 };
 
 /** A saved entry the user can log again with one tap. */
