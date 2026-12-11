@@ -124,3 +124,15 @@ test('simple clock: logging closes a meal, leftovers and workouts grow the next 
   const e2 = mealClock(DEFAULT_PLAN, p, { entries: [...d.entries, { id: 's', kind: 'food' as const, kcal: 150, label: 'Apple', at: at(15), meal: 'snack' }] }, new Date(2026, 11, 11, 15, 15));
   assert.ok(e2.frac > 0 && e2.toGo < e2.size);
 });
+
+test('reordering meals trades their time slots; a day order only applies to its day', async () => {
+  const { mealPlanOf, reorderTimes, planList, DEFAULT_PLAN } = await import('../src/core/mealplan.ts');
+  const r = reorderTimes(DEFAULT_PLAN, ['breakfast', 'snack', 'lunch', 'dinner']);
+  assert.deepEqual(planList(r).map((m) => m.key), ['breakfast', 'snack', 'lunch', 'dinner']);
+  assert.equal(r.snack.at, DEFAULT_PLAN.lunch.at);
+  assert.equal(r.snack.kcal, DEFAULT_PLAN.snack.kcal);
+  const p = { mealPlan: DEFAULT_PLAN, dayOrder: { day: '2026-12-11', keys: ['snack', 'lunch'] } };
+  assert.equal(mealPlanOf(p, [], '2026-12-11').snack.at, DEFAULT_PLAN.lunch.at);
+  assert.equal(mealPlanOf(p, [], '2026-12-12').snack.at, DEFAULT_PLAN.snack.at);
+  assert.equal(mealPlanOf(p).snack.at, DEFAULT_PLAN.snack.at);
+});

@@ -59,14 +59,14 @@ function DayLogCards({ day }: { day: string }) {
   const dz = useDrag();
   const items = [...(days[day]?.entries ?? [])].sort((a, b) => a.at - b.at);
   // the meal plan's meals in time order (set in Settings, Your meals), plus any other meal with food that day
-  const ids = mealPills(mealPlanOf(rawProfile, meals), mealTotals(days[day])).map((m) => m.key);
+  const ids = mealPills(mealPlanOf(rawProfile, meals, day), mealTotals(days[day])).map((m) => m.key);
   for (const e of items) if (e.kind === 'food' && !ids.includes(mealOf(e)) && mealOf(e) !== WILD) ids.push(mealOf(e));
   // categories shown only when picked from + Add category (skipped meals, Went wild) or when they hold food
   const [extra, setExtra] = useState<{ day: string; keys: string[] }>({ day, keys: [] });
   const [picking, setPicking] = useState(false);
   const extraKeys = extra.day === day ? extra.keys : [];
-  const hidden = planList(mealPlanOf(rawProfile, meals)).filter((m) => !ids.includes(m.key) && !extraKeys.includes(m.key));
-  for (const m of planList(mealPlanOf(rawProfile, meals))) if (extraKeys.includes(m.key) && !ids.includes(m.key)) ids.push(m.key);
+  const hidden = planList(mealPlanOf(rawProfile, meals, day)).filter((m) => !ids.includes(m.key) && !extraKeys.includes(m.key));
+  for (const m of planList(mealPlanOf(rawProfile, meals, day))) if (extraKeys.includes(m.key) && !ids.includes(m.key)) ids.push(m.key);
   const hasWild = items.some((e) => e.kind === 'food' && mealOf(e) === WILD);
   if (hasWild || extraKeys.includes(WILD)) ids.push(WILD);
   const addable = [...hidden.map((m) => ({ key: m.key as string, label: m.label })),

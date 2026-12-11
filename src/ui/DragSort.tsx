@@ -75,12 +75,12 @@ export function DragZone({ children, onDrop }: { children: ReactNode; onDrop: (i
 }
 
 /** The ⋮⋮ grip at the start of a row. */
-export function Grip({ id, label }: { id: string; label: string }) {
+export function Grip({ id, label, width = 26 }: { id: string; label: string; width?: number }) {
   const d = useDrag();
   if (!d) return null;
   return (
     <View {...d.grip(id)} accessibilityLabel={`Drag ${label}`} accessibilityHint="Drag to reorder or move to another meal"
-      style={{ width: 26, alignSelf: 'stretch', alignItems: 'center', justifyContent: 'center', cursor: 'grab', touchAction: 'none' } as object}>
+      style={{ width, alignSelf: 'stretch', alignItems: 'center', justifyContent: 'center', cursor: 'grab', touchAction: 'none' } as object}>
       <Text style={{ color: C.dim, fontSize: 14, letterSpacing: -2 }}>⋮⋮</Text>
     </View>
   );

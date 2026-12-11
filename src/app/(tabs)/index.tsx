@@ -94,7 +94,7 @@ function Clock({ profile: base, days, mode, burn }: { profile: Profile; days: Da
   const { meals: custom } = useStore();
   const sec = Math.floor(now.getTime() / 1000);
   const ready = useMemo(() => {
-    const c = mealClock(mealPlanOf(profile, custom), profile, days[todayK], new Date(sec * 1000));
+    const c = mealClock(mealPlanOf(profile, custom, todayK), profile, days[todayK], new Date(sec * 1000));
     return { key: c.next?.key ?? null, ready: !!c.next && c.due && c.left > 0, body: c.next ? `${c.next.label} time: ${fmt(c.size)} kcal.` : '' };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sec, days, custom, profile.mealPlan]);
@@ -184,7 +184,7 @@ function Clock({ profile: base, days, mode, burn }: { profile: Profile; days: Da
 /** Next meal: calories still building until the next meal's set time, then its size (+ what workouts added). */
 function MealView({ profile, days, todayK, now }: { profile: Profile; days: Days; todayK: string; now: Date }) {
   const { meals: custom } = useStore();
-  const c = mealClock(mealPlanOf(profile, custom), profile, days[todayK], now);
+  const c = mealClock(mealPlanOf(profile, custom, todayK), profile, days[todayK], now);
   if (!c.meals.length) {
     return (
       <>
@@ -306,7 +306,7 @@ export default function ClockScreen() {
   const locked = useScrollLock();
   // Eat opens on the next meal still to come (else the one closest to now)
   const [meal, setMeal] = useState<Meal>(() => {
-    const plan = mealPlanOf(rawProfile, meals);
+    const plan = mealPlanOf(rawProfile, meals, rawProfile ? todayKey(rawProfile) : undefined);
     const p = rawProfile;
     return (p && mealClock(plan, p, days[todayKey(p)], new Date()).next?.key) || planMealAt(plan, new Date());
   });

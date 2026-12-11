@@ -4,12 +4,13 @@ import { Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-na
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { addDays, checkProfile, checkStats, dailyBurn, formulaBurn, formulaParts, KCAL_PER_LB, parseKey, todayKey, latestWeight, type BurnMode, type Profile, type Sex } from '@/core/clock';
-import { mealPlanOf, NEW_MEAL_SLOT, planList, type MealSlot, type PlanMeal } from '@/core/mealplan';
+import { mealPlanOf, NEW_MEAL_SLOT, planList, reorderTimes, type MealSlot, type PlanMeal } from '@/core/mealplan';
 import { checkGoal, checkPhase, daysInclusive, impliedGoalDate, phaseKind, planTargets, type Phase, type PhaseKind, type Plan } from '@/core/plan';
 import { useStore } from '@/data/store';
 import { supabase } from '@/lib/supabase';
 import { Button, Segmented } from '@/ui/Button';
 import { Confirm } from '@/ui/Confirm';
+import { DragZone, Grip, useDrag } from '@/ui/DragSort';
 import { CronometerImport } from '@/ui/CronometerImport';
 import { DateField } from '@/ui/DateField';
 import { unlockNote } from '@/core/burn';
@@ -415,7 +416,7 @@ function TimeField({ label, value, onChange }: { label: string; value: number; o
       style: {
         minHeight: 46, borderRadius: 12, border: `1px solid ${C.line}`, background: C.field, color: C.ink, padding: '0 10px', fontSize: 16,
         fontFamily: 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif', colorScheme: C.bg.toLowerCase() < '#808080' ? 'dark' : 'light',
-        width: 130, boxSizing: 'border-box',
+        width: 128, boxSizing: 'border-box',
       },
     });
   }
@@ -440,11 +441,32 @@ function KcalField({ label, value, onChange }: { label: string; value: number; o
   };
   return (
     <TextInput value={text} onChangeText={setText} onBlur={commit} onSubmitEditing={commit} keyboardType="number-pad" accessibilityLabel={label}
-      style={[s.input, { flexGrow: 0, flexShrink: 0, flexBasis: 80, width: 80, textAlign: 'right' }]} />
+      style={[s.input, { flexGrow: 0, flexShrink: 0, flexBasis: 64, width: 64, textAlign: 'right' }]} />
   );
 }
 
 /** Your meals: one plan, a time and a size for each meal. The Next meal clock counts down to each one. */
+/** Your meals rows with a ⋮⋮ grip: drag one past another and they trade times (the list is always in time order). */
+function MealRows({ keys, labels, render }: { keys: string[]; labels: Record<string, string>; render: (key: string) => React.ReactNode }) {
+  const dz = useDrag();
+  return (
+    <View ref={(r) => dz?.card('meals', r as never)}>
+      {keys.map((key) => {
+        const lifted = dz?.drag?.id === key;
+        return (
+          <View key={key} ref={(r) => dz?.row(key, 'meals', r as never)}
+            style={[s.row, { gap: 6, paddingVertical: 6, borderBottomWidth: 1, borderBottomColor: C.line },
+              lifted ? { transform: [{ translateY: dz!.drag!.dy }], zIndex: 2, backgroundColor: C.panel, opacity: 0.95 } : null]}>
+            <Grip id={key} label={labels[key]} width={16} />
+            <Text style={[s.body, { flex: 1, fontWeight: '600' }]} numberOfLines={1}>{labels[key]}</Text>
+            {render(key)}
+          </View>
+        );
+      })}
+    </View>
+  );
+}
+
 function MealsSection() {
   const { profile: p, rawProfile, days, setPrefs, meals, addMeal, removeMeal } = useStore();
   const [name, setName] = useState('');
@@ -495,24 +517,33 @@ function MealsSection() {
         When you eat and how much. Your daily target is {fmt(target)} (burn {fmt(burnNow)} {pt.deficitTarget >= 0 ? `− ${fmt(pt.deficitTarget)} deficit` : `+ ${fmt(-pt.deficitTarget)} surplus`}); workouts you log add to it. Set a meal to 0 to skip it. These meals are your food pills on the Clock, in time order, and the Next meal clock counts down to each one.
       </Text>
       <View style={s.card}>
-        <View style={[s.row, { gap: 8, paddingBottom: 4 }]}>
+        <View style={[s.row, { gap: 6, paddingBottom: 4 }]}>
+          <View style={{ width: 16 }} />
           <Text style={[s.dim, { flex: 1, fontSize: 12 }]}>Meal</Text>
-          <Text style={[s.dim, { fontSize: 12, width: Platform.OS === 'web' ? 130 : 100 }]}>Time</Text>
-          <Text style={[s.dim, { fontSize: 12, width: 80, textAlign: 'right' }]}>kcal</Text>
+          <Text style={[s.dim, { fontSize: 12, width: Platform.OS === 'web' ? 128 : 100 }]}>Time</Text>
+          <Text style={[s.dim, { fontSize: 12, width: 64, textAlign: 'right' }]}>kcal</Text>
           <View style={{ width: 22 }} />
         </View>
-        {list.map(({ key, label }) => (
-          <View key={key} style={[s.row, { gap: 8, paddingVertical: 6, borderBottomWidth: 1, borderBottomColor: C.line }]}>
-            <Text style={[s.body, { flex: 1, fontWeight: '600' }]} numberOfLines={1}>{label}</Text>
-            <TimeField label={`${label} time`} value={plan[key].at} onChange={(at) => save(key, { at })} />
-            <KcalField label={`${label} calories`} value={plan[key].kcal} onChange={(kcal) => save(key, { kcal })} />
-            {own(key) ? (
-              <Pressable onPress={() => drop(key)} accessibilityRole="button" accessibilityLabel={`Remove ${label}`} hitSlop={6} style={{ width: 22, height: 36, alignItems: 'center', justifyContent: 'center' }}>
-                <Text style={{ color: C.dim, fontSize: 18 }}>×</Text>
-              </Pressable>
-            ) : <View style={{ width: 22 }} />}
-          </View>
-        ))}
+        <DragZone onDrop={(id, _card, i) => {
+          const keys = list.map((m) => m.key).filter((k) => k !== id);
+          keys.splice(i, 0, id);
+          setPrefs({ mealPlan: reorderTimes(plan, keys) });
+        }}>
+          <MealRows keys={list.map((m) => m.key)} render={(key) => {
+            const label = plan[key].label ?? key;
+            return (
+              <>
+                <TimeField label={`${label} time`} value={plan[key].at} onChange={(at) => save(key, { at })} />
+                <KcalField label={`${label} calories`} value={plan[key].kcal} onChange={(kcal) => save(key, { kcal })} />
+                {own(key) ? (
+                  <Pressable onPress={() => drop(key)} accessibilityRole="button" accessibilityLabel={`Remove ${label}`} hitSlop={6} style={{ width: 22, height: 36, alignItems: 'center', justifyContent: 'center' }}>
+                    <Text style={{ color: C.dim, fontSize: 18 }}>×</Text>
+                  </Pressable>
+                ) : <View style={{ width: 22 }} />}
+              </>
+            );
+          }} labels={Object.fromEntries(list.map((m) => [m.key, m.label]))} />
+        </DragZone>
         <View style={[s.row, { marginTop: 10 }]}>
           <TextInput value={name} onChangeText={setName} maxLength={24} placeholder="Add a meal, e.g. Dessert" placeholderTextColor={C.dim}
             style={s.input} onSubmitEditing={add} accessibilityLabel="New meal name" />
