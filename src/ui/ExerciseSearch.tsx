@@ -62,7 +62,6 @@ function ExercisePicker({ ex, custom, day, onDone }: { ex: Exercise | null; cust
 export function ExerciseSearch({ day }: { day?: string }) {
   const { days, profile, rawProfile, favorites, logFavorite, setPrefs } = useStore();
   const [adding, setAdding] = useState(false);
-  const [aq, setAq] = useState('');
   const [q, setQ] = useState('');
   const [pick, setPick] = useState<string | null>(null);
   const [open, setOpen] = useState<string | null>(null);
@@ -71,8 +70,8 @@ export function ExerciseSearch({ day }: { day?: string }) {
   const k = day ?? todayKey(profile);
   const pillKeys = pillList(rawProfile?.pills?.move, DEFAULT_EXERCISE_PILLS, rawProfile?.movePills ?? [], (x) => EXERCISES.some((e) => e.key === x));
   const setPills = (move: string[]) => setPrefs({ pills: { ...(rawProfile?.pills ?? {}), move } });
-  const addPill = (key: string) => { if (!pillKeys.includes(key)) setPills([...pillKeys, key]); setPick(key); setAdding(false); setAq(''); };
-  const addResults = adding ? (aq.trim() ? searchExercises(aq.trim()) : EXERCISES).filter((e) => !pillKeys.includes(e.key)).slice(0, 12) : [];
+  const addPill = (key: string) => { if (!pillKeys.includes(key)) setPills([...pillKeys, key]); setPick(key); setAdding(false); };
+  const addResults = adding ? EXERCISES.filter((e) => !pillKeys.includes(e.key)).slice(0, 12) : [];
   const onDay = days[k]?.entries.filter((e) => e.kind === 'exercise') ?? [];
   const pills = pillKeys.map((key) => {
     const ex = EXERCISES.find((e) => e.key === key)!;
@@ -91,7 +90,6 @@ export function ExerciseSearch({ day }: { day?: string }) {
         removable={pillKeys} onRemove={(k) => { setPills(pillKeys.filter((x) => x !== k)); if (k === pick) setPick(null); }} onReorder={setPills} />
       {adding && (
         <View style={{ gap: 6, backgroundColor: C.field, borderRadius: 12, padding: 10 }}>
-          <TextInput value={aq} onChangeText={setAq} placeholder="Add a favorite (e.g. swim)" placeholderTextColor={C.dim} style={[s.input, { flex: 0 }]} autoFocus accessibilityLabel="Find an exercise to add" />
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
             {addResults.map((e) => (
               <Pressable key={e.key} onPress={() => addPill(e.key)} accessibilityRole="button" accessibilityLabel={`Add ${e.name} to favorites`}
