@@ -13,6 +13,7 @@ import { addNutrients, cleanNutrients, type Nutrients } from '@/core/nutrients';
 import { stableId, type CronometerImport } from '@/core/cronometer';
 import { findEntry, mergePending, noPending, type Pending } from '@/core/sync';
 import type { BioKind, Reading } from '@/core/biometrics';
+import type { Note } from '@/core/notes';
 import { phaseKind, type Phase, type Plan } from '@/core/plan';
 import { burnModel, type BurnModel } from '@/core/burn';
 import { customFood, recordUse, type Food, type UsedFood } from '@/data/foods';
@@ -76,8 +77,8 @@ type ProfileRow = {
   prefs?: Prefs | null;
 };
 /** Settings kept in the profiles.prefs jsonb column. */
-type Prefs = Pick<Profile, 'burnMode' | 'manualBurn' | 'bodyFat' | 'mealPlan' | 'pastPhases' | 'closedMeals' | 'movePills' | 'bioPills'>;
-const prefsOf = (p: Profile): Prefs => ({ burnMode: p.burnMode, manualBurn: p.manualBurn ?? null, bodyFat: p.bodyFat ?? null, mealPlan: p.mealPlan ?? null, pastPhases: p.pastPhases ?? [], closedMeals: p.closedMeals ?? null, movePills: p.movePills ?? [], bioPills: p.bioPills ?? [] });
+type Prefs = Pick<Profile, 'burnMode' | 'manualBurn' | 'bodyFat' | 'mealPlan' | 'pastPhases' | 'closedMeals' | 'movePills' | 'bioPills' | 'notePills'>;
+const prefsOf = (p: Profile): Prefs => ({ burnMode: p.burnMode, manualBurn: p.manualBurn ?? null, bodyFat: p.bodyFat ?? null, mealPlan: p.mealPlan ?? null, pastPhases: p.pastPhases ?? [], closedMeals: p.closedMeals ?? null, movePills: p.movePills ?? [], bioPills: p.bioPills ?? [], notePills: p.notePills ?? [] });
 const toRow = (userId: string, p: Profile, mode: ClockMode): ProfileRow => ({
   user_id: userId, weight_lb: p.weightLb, goal_lb: p.goalLb, height_in: p.heightIn, age: p.age, sex: p.sex,
   activity: p.activity, deficit_target: p.deficitTarget, burn_override: p.burnOverride, clock_mode: mode,
@@ -96,6 +97,7 @@ const fromRow = (r: ProfileRow): Profile => ({
   closedMeals: r.prefs?.closedMeals ?? null,
   movePills: Array.isArray(r.prefs?.movePills) ? r.prefs!.movePills : [],
   bioPills: Array.isArray(r.prefs?.bioPills) ? r.prefs!.bioPills : [],
+  notePills: Array.isArray(r.prefs?.notePills) ? r.prefs!.notePills : [],
 });
 
 const PAGE = 1000;
@@ -114,15 +116,16 @@ async function fetchAll<T>(page: (from: number, to: number) => PromiseLike<{ dat
 async function pull(userId: string): Promise<Saved | null> {
   if (!supabase) return null;
   const sb = supabase;
-  const [p, e, w, st, bio] = await Promise.all([
+  const [p, e, w, st, bio, nt] = await Promise.all([
     sb.from('profiles').select('*').eq('user_id', userId).maybeSingle(),
     // The API returns at most 1,000 rows per request, so page through everything
     fetchAll((from, to) => sb.from('entries').select('id,day,kind,kcal,label,logged_at,meal,nutrients,source').eq('user_id', userId).order('id').range(from, to)),
     fetchAll((from, to) => sb.from('weigh_ins').select('day,weight_lb').eq('user_id', userId).order('day').range(from, to)),
     fetchAll((from, to) => sb.from('day_status').select('day,status').eq('user_id', userId).order('day').range(from, to)),
     fetchAll((from, to) => sb.from('biometrics').select('id,day,kind,value,value2,measured_at,source').eq('user_id', userId).order('id').range(from, to)),
+    fetchAll((from, to) => sb.from('notes').select('id,day,kind,rating,text,noted_at').eq('user_id', userId).order('id').range(from, to)),
   ]);
-  if (p.error || e.error || w.error || st.error || bio.error) throw p.error ?? e.error ?? w.error ?? st.error ?? bio.error;
+  if (p.error || e.error || w.error || st.error || bio.error || nt.error) throw p.error ?? e.error ?? w.error ?? st.error ?? bio.error ?? nt.error;
   if (!p.data) return null;
   const days: Days = {};
   const day = (k: string) => (days[k] ??= { entries: [] });
@@ -134,6 +137,9 @@ async function pull(userId: string): Promise<Saved | null> {
   for (const r of bio.data ?? []) {
     const d = day(r.day);
     (d.bio ??= []).push({ id: r.id, kind: r.kind, value: Number(r.value), value2: r.value2 == null ? null : Number(r.value2), at: new Date(r.measured_at).getTime(), source: r.source });
+  }
+  for (const r of nt.data ?? []) {
+    (day(r.day).notes ??= []).push({ id: r.id, kind: r.kind, rating: r.rating ?? null, text: r.text ?? '', at: new Date(r.noted_at).getTime() });
   }
   const row = p.data as ProfileRow;
   return {
@@ -153,6 +159,10 @@ const entryRow = (userId: string, day: string, e: Entry) => ({
 
 const bioRow = (userId: string, day: string, r: Reading) => ({
   id: r.id, user_id: userId, day, kind: r.kind, value: r.value, value2: r.value2 ?? null, measured_at: new Date(r.at).toISOString(), source: r.source ?? 'manual',
+});
+
+const noteRow = (userId: string, day: string, n: Note) => ({
+  id: n.id, user_id: userId, day, kind: n.kind, rating: n.rating ?? null, text: n.text, noted_at: new Date(n.at).toISOString(),
 });
 
 /** Send unsent changes. Returns what's still pending (empty when everything went through). */
@@ -195,6 +205,11 @@ async function pushAll(userId: string, s: Saved) {
   }  const readings = Object.entries(s.days).flatMap(([day, d]) => (d.bio ?? []).map((r) => bioRow(userId, day, r)));
   for (let i = 0; i < readings.length; i += 500) {
     const { error } = await supabase.from('biometrics').upsert(readings.slice(i, i + 500));
+    if (error) throw error;
+  }
+  const notes = Object.entries(s.days).flatMap(([day, d]) => (d.notes ?? []).map((n) => noteRow(userId, day, n)));
+  for (let i = 0; i < notes.length; i += 500) {
+    const { error } = await supabase.from('notes').upsert(notes.slice(i, i + 500));
     if (error) throw error;
   }
   const statuses = Object.entries(s.days).filter(([, d]) => d.status).map(([day, d]) => ({ user_id: userId, day, status: d.status! }));
@@ -252,10 +267,14 @@ type Store = Omit<Saved, 'profile'> & {
   /** Replace this device's copy with what's saved in the account. */
   reloadFromAccount: () => Promise<boolean>;
   setSchedule: (patch: { dayStartHour?: number; kitchenClose?: number | null }) => void;
-  setWeight: (lb: number) => void;
-  /** Log a biometric reading for today. Body fat also updates the formula's body fat. */
-  addReading: (kind: BioKind, value: number, value2?: number) => void;
+  /** Weigh-in for today, or another day (Report). */
+  setWeight: (lb: number, day?: string) => void;
+  /** Log a biometric reading for today, or another day (Report). Body fat also updates the formula's body fat. */
+  addReading: (kind: BioKind, value: number, value2?: number, day?: string) => void;
   removeReading: (day: string, id: string) => void;
+  /** Add a note or rating for today (or another day, from the Report). */
+  addNote: (kind: string, rating: number | null, text: string, day?: string) => void;
+  removeNote: (day: string, id: string) => void;
   applyBurn: (kcal: number | null) => void;
   signOut: () => Promise<void>;
 };
@@ -405,7 +424,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         const p: Profile = {
           ...draft,
           burnMode: cur?.burnMode ?? draft.burnMode, manualBurn: cur?.manualBurn ?? draft.manualBurn ?? null, mealPlan: cur?.mealPlan ?? draft.mealPlan ?? null,
-          pastPhases: cur?.pastPhases ?? draft.pastPhases ?? [], bodyFat: draft.bodyFat ?? null, closedMeals: cur?.closedMeals ?? null, movePills: cur?.movePills ?? [], bioPills: cur?.bioPills ?? [],
+          pastPhases: cur?.pastPhases ?? draft.pastPhases ?? [], bodyFat: draft.bodyFat ?? null, closedMeals: cur?.closedMeals ?? null, movePills: cur?.movePills ?? [], bioPills: cur?.bioPills ?? [], notePills: cur?.notePills ?? [],
         };
         setState((s) => {
           const d = s.days[k] ?? { entries: [] };
@@ -636,28 +655,30 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         const nutrients = r.items.reduce<Nutrients | undefined>((a, i) => addNutrients(a, i.nutrients), undefined);
         api.addEntry('food', kcal, r.name, meal, { nutrients }, dayK);
       },
-      setWeight: (lb) => {
+      setWeight: (lb, day) => {
         if (!(lb > 50 && lb < 1000)) return;
         const w = Math.round(lb * 10) / 10;
-        const k = today();
+        const k = day ?? today();
+        const isToday = k === today();
         setState((s) => {
           const d = s.days[k] ?? { entries: [] };
-          return { ...s, profile: s.profile && { ...s.profile, weightLb: w }, days: { ...s.days, [k]: { ...d, weightLb: w } } };
+          return { ...s, profile: s.profile && (isToday ? { ...s.profile, weightLb: w } : s.profile), days: { ...s.days, [k]: { ...d, weightLb: w } } };
         });
         mark({ weights: [k] });
         remote((id) => supabase!.from('weigh_ins').upsert({ user_id: id, day: k, weight_lb: w }), () => settle({ weights: [k] }));
-        remote((id) => supabase!.from('profiles').update({ weight_lb: w }).eq('user_id', id));
+        if (isToday) remote((id) => supabase!.from('profiles').update({ weight_lb: w }).eq('user_id', id));
       },
-      addReading: (kind, value, value2) => {
-        const k = today();
-        const r: Reading = { id: uid(), kind, value, value2: value2 ?? null, at: Date.now(), source: 'manual' };
+      addReading: (kind, value, value2, day) => {
+        const k = day ?? today();
+        const isToday = k === today();
+        const r: Reading = { id: uid(), kind, value, value2: value2 ?? null, at: isToday ? Date.now() : parseKey(k).getTime() + 8 * 3_600_000, source: 'manual' };
         setState((s) => {
           const d = s.days[k] ?? { entries: [] };
           return { ...s, days: { ...s.days, [k]: { ...d, bio: [...(d.bio ?? []), r] } } };
         });
         remote((id) => supabase!.from('biometrics').upsert(bioRow(id, k, r)));
         const cur = stateRef.current.profile;
-        if (kind === 'body_fat' && cur && value >= 3 && value <= 60) {
+        if (kind === 'body_fat' && isToday && cur && value >= 3 && value <= 60) {
           const next = { ...cur, bodyFat: Math.round(value * 10) / 10 };
           setState((s) => ({ ...s, profile: s.profile && { ...s.profile, bodyFat: next.bodyFat } }));
           savePrefs(next);
@@ -670,6 +691,25 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           return { ...s, days: { ...s.days, [k]: { ...d, bio: d.bio.filter((r) => r.id !== rid) } } };
         });
         remote(() => supabase!.from('biometrics').delete().eq('id', rid));
+      },
+      addNote: (kind, rating, text, day) => {
+        const k = day ?? today();
+        // a note on a past day sits at noon of that day
+        const at = k === today() ? Date.now() : parseKey(k).getTime() + 12 * 3_600_000;
+        const n: Note = { id: uid(), kind, rating: rating ?? null, text: text.trim().slice(0, 2000), at };
+        setState((s) => {
+          const d = s.days[k] ?? { entries: [] };
+          return { ...s, days: { ...s.days, [k]: { ...d, notes: [...(d.notes ?? []), n] } } };
+        });
+        remote((id) => supabase!.from('notes').upsert(noteRow(id, k, n)));
+      },
+      removeNote: (k, nid) => {
+        setState((s) => {
+          const d = s.days[k];
+          if (!d?.notes) return s;
+          return { ...s, days: { ...s.days, [k]: { ...d, notes: d.notes.filter((n) => n.id !== nid) } } };
+        });
+        remote(() => supabase!.from('notes').delete().eq('id', nid));
       },
       applyBurn: (kcal) => {
         setState((s) => ({ ...s, profile: s.profile && { ...s.profile, burnOverride: kcal } }));

@@ -14,6 +14,7 @@ import type { ClockMode } from '@/data/store';
 import { useStore } from '@/data/store';
 import { Button, Segmented } from '@/ui/Button';
 import { Biometrics } from '@/ui/Biometrics';
+import { Notes } from '@/ui/Notes';
 import { ExerciseSearch } from '@/ui/ExerciseSearch';
 import { FoodSearch } from '@/ui/FoodSearch';
 import { LogList } from '@/ui/LogList';
@@ -417,6 +418,7 @@ export default function ClockScreen() {
         <LogList day={todayK} entries={entries} show="exercise" />
 
         <Biometrics day={todayK} today={today} />
+        <Notes day={todayK} log={today} />
       </ScrollView>
     </SafeAreaView>
   );

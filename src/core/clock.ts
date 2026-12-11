@@ -12,6 +12,7 @@ import type { Nutrients } from './nutrients';
 import type { Phase, Plan } from './plan';
 
 import type { Reading } from './biometrics';
+import type { Note } from './notes';
 
 export const KCAL_PER_LB = 3500;
 const DAY_MS = 86_400_000;
@@ -45,6 +46,8 @@ export type Profile = {
   /** Quick-pick pills added to Move and Biometrics (the defaults always show). */
   movePills?: string[];
   bioPills?: string[];
+  /** Pills added to Notes (Note, Hunger, Energy and Mood always show). */
+  notePills?: string[];
 };
 export type BurnMode = 'measured' | 'formula' | 'manual';
 
@@ -94,6 +97,7 @@ export type DayLog = {
   status?: DayStatus;
   /** Biometric readings that day other than weight (body fat, blood pressure, ...). */
   bio?: Reading[];
+  notes?: Note[];
 };
 export type DayStatus = 'fast' | 'skip';
 

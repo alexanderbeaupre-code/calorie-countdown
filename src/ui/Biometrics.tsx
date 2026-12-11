@@ -12,8 +12,8 @@ import { C, F, hov, s } from './theme';
 const clock = (t: number) => new Date(t).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
 
 /** Biometrics on the Clock: pick weight, body fat, blood pressure and so on, then log today's reading. */
-export function Biometrics({ day, today }: { day: string; today: DayLog | undefined }) {
-  const { rawProfile, setPrefs, setWeight, addReading, removeReading } = useStore();
+export function Biometrics({ day, today, compact }: { day: string; today: DayLog | undefined; compact?: boolean }) {
+  const { rawProfile, setPrefs, setWeight, addReading } = useStore();
   const [adding, setAdding] = useState(false);
   const [kind, setKind] = useState<BioDef['kind']>('weight');
   const [q, setQ] = useState('');
@@ -30,11 +30,11 @@ export function Biometrics({ day, today }: { day: string; today: DayLog | undefi
       return;
     }
     if (kind === 'weight') {
-      setWeight(n);
-      setNote(`Saved ${n} lb. Weigh in most mornings to build your trend.`);
+      setWeight(n, day);
+      setNote(compact ? `Saved ${n} lb.` : `Saved ${n} lb. Weigh in most mornings to build your trend.`);
     } else {
-      addReading(kind, n, def.second ? n2 : undefined);
-      setNote(kind === 'body_fat' ? `Saved ${n}%. Your formula burn now uses your lean mass.` : `Saved ${formatReading({ kind, value: n, value2: n2 })}.`);
+      addReading(kind, n, def.second ? n2 : undefined, day);
+      setNote(kind === 'body_fat' && !compact ? `Saved ${n}%. Your formula burn now uses your lean mass.` : `Saved ${formatReading({ kind, value: n, value2: n2 })}.`);
     }
     setV('');
     setV2('');
@@ -55,10 +55,12 @@ export function Biometrics({ day, today }: { day: string; today: DayLog | undefi
   const pills = keys.map((k) => ({ key: k, label: bioDef(k as BioDef['kind']).label, sub: latest(k) }));
   return (
     <>
-      <View style={[s.row, { alignItems: 'baseline', marginTop: 24, marginBottom: 10 }]}>
-        <Text style={[s.h2, { color: C.blue, marginTop: 0, marginBottom: 0 }]}>Biometrics</Text>
-        <Text style={s.dim}>weight, body fat and more</Text>
-      </View>
+      {!compact && (
+        <View style={[s.row, { alignItems: 'baseline', marginTop: 24, marginBottom: 10 }]}>
+          <Text style={[s.h2, { color: C.blue, marginTop: 0, marginBottom: 0 }]}>Biometrics</Text>
+          <Text style={s.dim}>weight, body fat and more</Text>
+        </View>
+      )}
       <PillTabs pills={pills} value={kind} onChange={(k) => { choose(k as BioDef['kind']); setAdding(false); }} color={C.blue} soft={C.blueSoft}
         onAdd={others.length ? () => setAdding(!adding) : undefined} adding={adding} />
       {adding && (
@@ -99,29 +101,41 @@ export function Biometrics({ day, today }: { day: string; today: DayLog | undefi
       </View>
       {!!note && <Text style={[s.dim, { marginTop: 6 }]}>{note}</Text>}
 
-      {(today?.weightLb || readings.length > 0) && (
-        <View style={{ marginTop: 10 }}>
-          {today?.weightLb ? (
-            <View style={[s.row, { justifyContent: 'space-between', paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: C.line }]}>
-              <Text style={s.body}>Weight</Text>
-              <Text style={{ fontFamily: F.digits, fontSize: 16, color: C.blue }}>{today.weightLb} lb</Text>
+      {!compact && <BioRows day={day} log={today} />}
+    </>
+  );
+}
+
+/** The day's weigh-in and readings, each with a remove button. */
+export function BioRows({ day, log }: { day: string; log: DayLog | undefined }) {
+  const { removeReading } = useStore();
+  const today = log;
+  const readings = [...(log?.bio ?? [])].sort((a, b) => b.at - a.at);
+  return (
+    <>
+    {(today?.weightLb || readings.length > 0) && (
+      <View style={{ marginTop: 10 }}>
+        {today?.weightLb ? (
+          <View style={[s.row, { justifyContent: 'space-between', paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: C.line }]}>
+            <Text style={s.body}>Weight</Text>
+            <Text style={{ fontFamily: F.digits, fontSize: 16, color: C.blue }}>{today.weightLb} lb</Text>
+          </View>
+        ) : null}
+        {readings.map((r) => (
+          <View key={r.id} style={[s.row, { paddingVertical: 6, borderBottomWidth: 1, borderBottomColor: C.line }]}>
+            <View style={{ flex: 1 }}>
+              <Text style={s.body}>{bioDef(r.kind).label}</Text>
+              <Text style={[s.dim, { fontSize: 12 }]}>{clock(r.at)}{r.source === 'apple_health' ? ' · Apple Health' : ''}</Text>
             </View>
-          ) : null}
-          {readings.map((r) => (
-            <View key={r.id} style={[s.row, { paddingVertical: 6, borderBottomWidth: 1, borderBottomColor: C.line }]}>
-              <View style={{ flex: 1 }}>
-                <Text style={s.body}>{bioDef(r.kind).label}</Text>
-                <Text style={[s.dim, { fontSize: 12 }]}>{clock(r.at)}{r.source === 'apple_health' ? ' · Apple Health' : ''}</Text>
-              </View>
-              <Text style={{ fontFamily: F.digits, fontSize: 16, color: C.blue }}>{formatReading(r)}</Text>
-              <Pressable onPress={() => removeReading(day, r.id)} accessibilityRole="button" accessibilityLabel={`Remove ${bioDef(r.kind).label} reading`}
-                style={{ width: 36, height: 36, alignItems: 'center', justifyContent: 'center' }}>
-                <Text style={{ color: C.dim, fontSize: 18 }}>×</Text>
-              </Pressable>
-            </View>
-          ))}
-        </View>
-      )}
+            <Text style={{ fontFamily: F.digits, fontSize: 16, color: C.blue }}>{formatReading(r)}</Text>
+            <Pressable onPress={() => removeReading(day, r.id)} accessibilityRole="button" accessibilityLabel={`Remove ${bioDef(r.kind).label} reading`}
+              style={{ width: 36, height: 36, alignItems: 'center', justifyContent: 'center' }}>
+              <Text style={{ color: C.dim, fontSize: 18 }}>×</Text>
+            </Pressable>
+          </View>
+        ))}
+      </View>
+    )}
     </>
   );
 }
