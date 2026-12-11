@@ -14,7 +14,7 @@ import { useStore } from '@/data/store';
 import { Button, Segmented } from '@/ui/Button';
 import { BurnChart, NetChart, type NetBar } from '@/ui/Charts';
 import { DateField } from '@/ui/DateField';
-import { mealPills, mealPlanOf } from '@/core/mealplan';
+import { mealPills, mealPlanOf, planList } from '@/core/mealplan';
 import { DragZone, dropEntry, useDrag } from '@/ui/DragSort';
 import { ExerciseSearch } from '@/ui/ExerciseSearch';
 import { useScrollLock } from '@/ui/scrollLock';
@@ -60,11 +60,43 @@ function DayLogCards({ day }: { day: string }) {
   // the meal plan's meals in time order (set in Settings, Your meals), plus any other meal with food that day
   const ids = mealPills(mealPlanOf(rawProfile, meals), mealTotals(days[day])).map((m) => m.key);
   for (const e of items) if (e.kind === 'food' && !ids.includes(mealOf(e)) && mealOf(e) !== WILD) ids.push(mealOf(e));
-  if (rawProfile?.wentWild !== false || items.some((e) => e.kind === 'food' && mealOf(e) === WILD)) ids.push(WILD);
+  // categories shown only when picked from + Add category (skipped meals, Went wild) or when they hold food
+  const [extra, setExtra] = useState<{ day: string; keys: string[] }>({ day, keys: [] });
+  const [picking, setPicking] = useState(false);
+  const extraKeys = extra.day === day ? extra.keys : [];
+  const hidden = planList(mealPlanOf(rawProfile, meals)).filter((m) => !ids.includes(m.key) && !extraKeys.includes(m.key));
+  for (const m of planList(mealPlanOf(rawProfile, meals))) if (extraKeys.includes(m.key) && !ids.includes(m.key)) ids.push(m.key);
+  const hasWild = items.some((e) => e.kind === 'food' && mealOf(e) === WILD);
+  if (hasWild || extraKeys.includes(WILD)) ids.push(WILD);
+  const addable = [...hidden.map((m) => ({ key: m.key as string, label: m.label })),
+    ...(rawProfile?.wentWild !== false && !ids.includes(WILD) ? [{ key: WILD, label: 'Went wild' }] : [])];
+  const pick = (k: string) => { setExtra({ day, keys: [...extraKeys, k] }); setPicking(false); setOpen(k); };
   const groups = [
     ...ids.map((m) => ({ key: m, title: mealLabel(m, meals), sign: '+', color: C.coral, items: items.filter((e) => e.kind === 'food' && mealOf(e) === m) })),
     { key: 'exercise', title: 'Exercise', sign: '−', color: C.glow, items: items.filter((e) => e.kind === 'exercise') },
   ];
+  const addCat = (
+    <View style={{ marginBottom: 10 }}>
+      <Pressable onPress={() => setPicking(!picking)} accessibilityRole="button" accessibilityState={{ expanded: picking }}
+        style={(st) => ({ borderWidth: 1, borderStyle: 'dashed', borderColor: picking || hov(st) ? C.coral : C.line, borderRadius: 14, minHeight: 44, alignItems: 'center', justifyContent: 'center' })}>
+        <Text style={{ color: picking ? C.coral : C.dim, fontSize: 15, fontWeight: '600' }}>{picking ? 'Done' : '+ Add category'}</Text>
+      </Pressable>
+      {picking && (
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 8 }}>
+          {addable.map((c) => (
+            <Pressable key={c.key} onPress={() => pick(c.key)} accessibilityRole="button" accessibilityLabel={`Add ${c.label}`}
+              style={(st) => ({ paddingHorizontal: 12, minHeight: 38, justifyContent: 'center', borderRadius: 10, borderWidth: 1, borderColor: hov(st) ? C.coral : C.line })}>
+              <Text style={{ color: C.ink, fontSize: 14, fontWeight: '600' }}>{c.label}</Text>
+            </Pressable>
+          ))}
+          <Pressable onPress={() => router.navigate('/settings')} accessibilityRole="link"
+            style={(st) => ({ paddingHorizontal: 12, minHeight: 38, justifyContent: 'center', borderRadius: 10, borderWidth: 1, borderStyle: 'dashed', borderColor: hov(st) ? C.coral : C.line })}>
+            <Text style={{ color: C.dim, fontSize: 14, fontWeight: '600' }}>+ New meal in Settings</Text>
+          </Pressable>
+        </View>
+      )}
+    </View>
+  );
   return (
     <View>
       {groups.map((g) => {
@@ -72,6 +104,7 @@ function DayLogCards({ day }: { day: string }) {
         const total = g.items.reduce((a, e) => a + e.kcal, 0);
         return (
           <View key={g.key}>
+            {g.key === 'exercise' && addCat}
             <View ref={(r) => dz?.card(g.key, r as never)} style={{ backgroundColor: C.panel, borderColor: dz?.drag?.over === g.key ? C.ink : C.line, borderWidth: 1, borderRadius: 14, padding: 12, marginBottom: 10 }}>
               <View style={[s.row, { justifyContent: 'space-between' }]}>
                 <Text style={{ fontFamily: F.digits, fontSize: 17, color: C.ink }}>{g.title}</Text>
