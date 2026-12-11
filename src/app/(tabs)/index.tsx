@@ -1,3 +1,4 @@
+import { fastingNow, fastLabel } from '@/core/fasting';
 import { router } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
@@ -291,6 +292,14 @@ function Bar({ frac, color }: { frac: number; color: string }) {
   );
 }
 
+/** "Fasting 14h 20m", once it has been 12 hours since the last food. */
+function FastingLine({ days, profile }: { days: Days; profile: Profile }) {
+  const now = useNow(1 / 30);
+  const ms = fastingNow(days, todayKey(profile, now), now.getTime());
+  if (ms == null || ms < 12 * 3_600_000) return null;
+  return <Text style={[s.dim, { textAlign: 'center' }]}>Fasting {fastLabel(ms)}</Text>;
+}
+
 export default function ClockScreen() {
   useThemeMode(); // re-render on light/dark switch
   const { profile, rawProfile, days, mode, setMode, meals, setDayStatus, burn, updateEntry } = useStore();
@@ -331,6 +340,7 @@ export default function ClockScreen() {
         <View style={{ backgroundColor: C.panel, borderColor: C.line, borderWidth: 1, borderRadius: 22, padding: 16, gap: 6 }}>
           <Segmented value={mode} onChange={setMode} options={[{ value: 'meal', label: 'Next meal' }, { value: 'today', label: 'Today' }, { value: 'overall', label: overallLabel }]} />
           <Clock profile={profile} days={days} mode={mode} burn={burn} />
+          <FastingLine days={days} profile={profile} />
         </View>
 
         <View style={[s.row, { alignItems: 'baseline', marginTop: 24, marginBottom: 10 }]}>

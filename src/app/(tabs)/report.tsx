@@ -1,3 +1,4 @@
+import { fastBrokenOn, fastLabel } from '@/core/fasting';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
@@ -200,6 +201,7 @@ function DayReport({ day, setDay, todayK }: { day: string; setDay: (k: string) =
           </View>
         ))}
       </View>
+      {fastBrokenOn(days, day) != null && <Text style={[s.dim, { marginTop: 8, textAlign: 'center' }]}>Fasted {fastLabel(fastBrokenOn(days, day)!)} before the first food</Text>}
       <Text style={s.h2}>Log</Text>
       <DragZone onDrop={(id, card, i) => { const p = dropEntry(log?.entries ?? [], id, card, i); if (p) updateEntry(day, id, p); }}>
         <DayLogCards key={day} day={day} />
