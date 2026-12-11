@@ -8,6 +8,7 @@ import { allMeals, mealLabel, mealOf, type Entry, type Meal } from '@/core/clock
 import { useStore } from '@/data/store';
 
 import { Button } from './Button';
+import { Notice } from './Notice';
 import { Grip, useDrag } from './DragSort';
 import { C, fmt, hov, s } from './theme';
 
@@ -156,11 +157,6 @@ export function EntryRow({ day, entry, card, inset }: { day: string; entry: Entr
   const lifted = dz?.drag?.id === entry.id ? { dy: dz.drag.dy } : null;
   const [editOpen, setEditOpen] = useState(false);
   const [note, setNote] = useState('');
-  useEffect(() => {
-    if (!note) return;
-    const t = setTimeout(() => setNote(''), 3000);
-    return () => clearTimeout(t);
-  }, [note]);
   const fav = isFavorite(entry);
   const food = entry.kind === 'food';
   return (
@@ -176,7 +172,7 @@ export function EntryRow({ day, entry, card, inset }: { day: string; entry: Entr
       ]}
       below={<>
         {editOpen && <View style={{ padding: inset ? 8 : 0 }}><EntryEditor day={day} entry={entry} onDone={() => setEditOpen(false)} /></View>}
-        {!!note && <Text style={[s.dim, { marginTop: 4, paddingHorizontal: inset ? 12 : 0 }]}>{note}</Text>}
+        {!!note && <View style={{ paddingHorizontal: inset ? 12 : 0, paddingBottom: 6 }}><Notice text={note} color={C.dim} onClear={() => setNote('')} /></View>}
       </>}
     />
   );

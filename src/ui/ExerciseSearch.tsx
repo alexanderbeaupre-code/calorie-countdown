@@ -7,6 +7,7 @@ import { DEFAULT_EXERCISE_PILLS, EXERCISES, exerciseKcal, exerciseOf, searchExer
 import { useStore } from '@/data/store';
 
 import { Button } from './Button';
+import { Notice } from './Notice';
 import { PillTabs } from './PillTabs';
 import { C, fmt, hov, s } from './theme';
 
@@ -108,7 +109,7 @@ export function ExerciseSearch({ day }: { day?: string }) {
         <Button label="★ Saved" onPress={() => { setSaved(!saved); setQ(''); setOpen(null); setPick(null); }} tone="move"
           style={saved ? { borderColor: C.glow, backgroundColor: C.glowSoft } : undefined} textStyle={{ color: saved ? C.glow : C.ink }} />
       </View>
-      {!!added && !q && <Text style={[s.dim, { color: C.glow }]}>{added}</Text>}
+      {!q && <Notice text={added} color={C.glow} onClear={() => setAdded('')} />}
       {saved && !q && (
         <View style={{ gap: 6, backgroundColor: C.field, borderRadius: 12, padding: 10 }}>
           {!workouts.length && <Text style={s.dim}>No saved workouts yet. Swipe a logged workout left (or click ⋯) to favorite it.</Text>}

@@ -7,6 +7,7 @@ import { pillList } from '@/core/pills';
 import { useStore } from '@/data/store';
 
 import { Button } from './Button';
+import { Notice } from './Notice';
 import { BLOCK, hhmm, PAGE_BLOCK, SwipeRow, TimeInput, TimeMark, withTime } from './LogList';
 import { PillTabs } from './PillTabs';
 import { C, hov, s } from './theme';
@@ -24,6 +25,7 @@ export function Biometrics({ day, today, compact }: { day: string; today: DayLog
   const [v, setV] = useState('');
   const [v2, setV2] = useState('');
   const [note, setNote] = useState('');
+  const [done, setDone] = useState('');
   const def = bioDef(kind);
   const n = Number(v), n2 = Number(v2);
   const ok = v.trim() !== '' && validReading(kind, n, def.second ? n2 : undefined);
@@ -35,17 +37,19 @@ export function Biometrics({ day, today, compact }: { day: string; today: DayLog
     }
     if (kind === 'weight') {
       setWeight(n, day);
-      setNote(compact ? `Saved ${n} lb.` : `Saved ${n} lb. Weigh in most mornings to build your trend.`);
+      setDone(`Logged weight, ${n} lb.`);
     } else {
       addReading(kind, n, def.second ? n2 : undefined, day);
-      setNote(kind === 'body_fat' && !compact ? `Saved ${n}%. Your formula burn now uses your lean mass.` : `Saved ${formatReading({ kind, value: n, value2: n2 })}.`);
+      setDone(`Logged ${def.label.toLowerCase()}, ${formatReading({ kind, value: n, value2: n2 })}.`);
     }
+    setNote('');
     setV('');
     setV2('');
+    setOpen(false);
   };
 
   const readings = [...(today?.bio ?? [])].sort((a, b) => a.at - b.at);
-  const choose = (k: BioDef['kind']) => { setKind(k); setOpen(true); setNote(''); setV(''); setV2(''); setQ(''); };
+  const choose = (k: BioDef['kind']) => { setKind(k); setOpen(true); setNote(''); setDone(''); setV(''); setV2(''); setQ(''); };
   const results = q.trim() ? searchBiometrics(q.trim()) : [];
   // favorite pills: weight, body fat and sleep, plus any you add
   const keys = pillList(rawProfile?.pills?.bio, DEFAULT_BIO_PILLS, rawProfile?.bioPills ?? [], (k) => BIOMETRICS.some((b) => b.kind === k));
@@ -101,7 +105,8 @@ export function Biometrics({ day, today, compact }: { day: string; today: DayLog
           <Text style={s.dim}>{b.unit}</Text>
         </Pressable>
       ))}
-      {!!note && <Text style={[s.dim, { marginTop: 6 }]}>{note}</Text>}
+      {!!note && open && <Text style={[s.dim, { marginTop: 6 }]}>{note}</Text>}
+      <Notice text={done} color={C.blue} onClear={() => setDone('')} />
 
       {!compact && <BioRows day={day} log={today} onPage />}
     </>

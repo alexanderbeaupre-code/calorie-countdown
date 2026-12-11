@@ -23,6 +23,7 @@ import { NoteRows, Notes } from '@/ui/Notes';
 import { FoodSearch } from '@/ui/FoodSearch';
 import { BLOCK, EntryRow, StarButton } from '@/ui/LogList';
 import { SoupIcon } from '@/ui/SoupIcon';
+import { Notice } from '@/ui/Notice';
 import { NutrientBlock } from '@/ui/NutrientBlock';
 import { TrendExplainer } from '@/ui/TrendExplainer';
 import { C, F, fmt, hov, s, useThemeMode } from '@/ui/theme';
@@ -88,7 +89,7 @@ function DayLogCards({ day }: { day: string }) {
                   </Pressable>
                 </View>
               </View>
-              {saved?.key === g.key && <Text style={[s.dim, { marginTop: 6 }]}>{saved.msg}</Text>}
+              {saved?.key === g.key && <Notice text={saved.msg} color={C.dim} onClear={() => setSaved(null)} />}
               {on && (g.key === 'exercise' ? <View style={{ marginTop: 8 }}><ExerciseSearch day={day} /></View> : <View style={{ marginTop: 8 }}><FoodSearch meal={g.key as Meal} day={day} /></View>)}
               {g.items.length > 0 && (
                 <View style={BLOCK}>
