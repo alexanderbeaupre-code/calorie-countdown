@@ -227,8 +227,8 @@ type MealClockResult = ReturnType<typeof mealClock>;
 type How = 'spread' | 'next' | 'bank';
 
 /** The same three choices for a skipped meal and for workout calories. */
-function WhereTo({ visible, title, question, ahead, bankLabel, onPick, onClose }: {
-  visible: boolean; title: string; question: string; ahead: string[]; bankLabel: string; onPick: (how: How) => void; onClose: () => void;
+function WhereTo({ visible, title, question, ahead, bankLabel, onPick, onClose, tone }: {
+  tone: 'food' | 'move'; visible: boolean; title: string; question: string; ahead: string[]; bankLabel: string; onPick: (how: How) => void; onClose: () => void;
 }) {
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
@@ -236,9 +236,9 @@ function WhereTo({ visible, title, question, ahead, bankLabel, onPick, onClose }
         <Pressable onPress={() => {}} accessibilityRole="alert" style={{ width: '100%', maxWidth: 420, backgroundColor: C.panel, borderRadius: 16, borderWidth: 1, borderColor: C.line, padding: 18, gap: 10 }}>
           <Text style={{ fontFamily: F.digits, fontSize: 18, color: C.ink }}>{title}</Text>
           <Text style={[s.dim, { color: C.ink }]}>{question}</Text>
-          {ahead.length > 1 && <Button label="Spread over the rest of the day" onPress={() => onPick('spread')} />}
-          {ahead.length > 0 && <Button label={`Add it to ${ahead[0].toLowerCase()}`} onPress={() => onPick('next')} />}
-          <Button label={bankLabel} onPress={() => onPick('bank')} />
+          {ahead.length > 1 && <Button label="Spread over the rest of the day" tone={tone} onPress={() => onPick('spread')} />}
+          {ahead.length > 0 && <Button label={`Add it to ${ahead[0].toLowerCase()}`} tone={tone} onPress={() => onPick('next')} />}
+          <Button label={bankLabel} tone={tone} onPress={() => onPick('bank')} />
           <Button label="Cancel" onPress={onClose} />
         </Pressable>
       </Pressable>
@@ -275,7 +275,8 @@ function WorkoutLine({ c, todayK }: { c: MealClockResult; todayK: string }) {
       )}
       {c.workout > 0 && c.bonus > 0 && <Text style={{ color: C.glow, fontWeight: '700', fontSize: 15 }}>Earned +{fmt(c.bonus)} <Text style={{ color: C.dim, fontWeight: '400' }}>· eat anytime</Text></Text>}
       <WhereTo
-        visible={open} title="Your workout calories" question={`Where should +${fmt(c.moved)} kcal go?`}
+        visible={open} title="Your workout calories" tone="move"
+        question={`Where should +${fmt(c.workout > 0 ? c.workout : Math.min(c.bonus, c.moved))} kcal go?`}
         ahead={ahead} bankLabel="Keep it to eat anytime" onPick={pick} onClose={() => setOpen(false)}
       />
     </View>
@@ -315,7 +316,7 @@ function SkipLines({ c, todayK }: { c: MealClockResult; todayK: string }) {
       ))}
       <WhereTo
         visible={!!m} title={`Skip ${m?.label.toLowerCase()}?`} question={`Where should its ${fmt(m?.planned ?? 0)} kcal go?`}
-        ahead={after.map((x) => x.label)} bankLabel="Save it to eat anytime" onPick={pick} onClose={() => setAsk(null)}
+        tone="food" ahead={after.map((x) => x.label)} bankLabel="Save it to eat anytime" onPick={pick} onClose={() => setAsk(null)}
       />
     </View>
   );
