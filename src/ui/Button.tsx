@@ -29,7 +29,7 @@ export function Button({ label, onPress, primary, tone, disabled, style, textSty
       style={(st) => [
         s.btn,
         primary && { backgroundColor: accent(tone), borderColor: accent(tone) },
-        !primary && tone && hov(st) && { borderColor: accent(tone) },
+        !primary && hov(st) && { borderColor: tone ? accent(tone) : C.dim },
         { opacity: disabled ? 0.4 : st.pressed ? 0.7 : hov(st) ? 0.9 : 1 },
         style,
       ]}>
