@@ -1,7 +1,7 @@
 /**
  * A day’s entries, grouped by meal (and exercise). Swipe a row left for Favorite, Recipe and Remove.
  */
-import { useEffect, useRef, useState } from 'react';
+import { createElement, useEffect, useRef, useState } from 'react';
 import { Platform, Pressable, ScrollView, Text, TextInput, View, type ScrollViewInstance } from 'react-native';
 
 import { allMeals, mealLabel, mealOf, type Entry, type Meal } from '@/core/clock';
@@ -23,18 +23,51 @@ function Action({ label, color, onPress, light }: { label: string; color: string
   );
 }
 
-/** Change a logged item's name, calories or meal. */
+const hhmm = (at: number) => { const d = new Date(at); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+/** The same day as `at`, at the clock time "HH:MM". */
+function withTime(at: number, t: string): number | null {
+  const m = /^(\d{1,2}):(\d{2})/.exec(t.trim());
+  if (!m || +m[1] > 23 || +m[2] > 59) return null;
+  const d = new Date(at);
+  d.setHours(+m[1], +m[2], 0, 0);
+  return d.getTime();
+}
+
+/** A tiny mark by an item's time: a clock when it's the time it was logged, a pencil when you changed it. */
+export function TimeMark({ set }: { set: boolean }) {
+  return (
+    <Text style={{ color: C.dim, fontSize: 10, opacity: 0.8 }} accessibilityLabel={set ? 'time set by you' : 'time it was logged'}>
+      {set ? '✎' : '◷'}
+    </Text>
+  );
+}
+
+function TimeInput({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  if (Platform.OS === 'web') {
+    return createElement('input', {
+      type: 'time', value, 'aria-label': 'Time',
+      onChange: (e: { target: { value: string } }) => onChange(e.target.value),
+      style: { minHeight: 40, borderRadius: 10, border: `1px solid ${C.line}`, background: C.panel, color: C.ink, padding: '0 8px', fontSize: 15,
+        fontFamily: 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif', colorScheme: C.bg.toLowerCase() < '#808080' ? 'dark' : 'light', width: 120, boxSizing: 'border-box' },
+    });
+  }
+  return <TextInput value={value} onChangeText={onChange} placeholder="HH:MM" placeholderTextColor={C.dim} accessibilityLabel="Time" style={[s.input, { flexGrow: 0, flexBasis: 90, width: 90 }]} />;
+}
+
+/** Change a logged item's name, calories, time or meal. */
 function EntryEditor({ day, entry, onDone }: { day: string; entry: Entry; onDone: () => void }) {
   const { updateEntry, meals } = useStore();
   const [label, setLabel] = useState(entry.label);
   const [kcal, setKcal] = useState(String(entry.kcal));
   const [meal, setMeal] = useState<Meal>(entry.kind === 'food' ? mealOf(entry) : 'snack');
+  const [time, setTime] = useState(hhmm(entry.at));
   const food = entry.kind === 'food';
   const n = Math.round(Number(kcal));
   const ok = food ? n >= 0 && n <= 10000 : n > 0 && n <= 10000;
   const save = () => {
     if (!ok) return;
-    updateEntry(day, entry.id, { label: label.trim().slice(0, 120), kcal: n, ...(food ? { meal } : {}) });
+    const at = withTime(entry.at, time);
+    updateEntry(day, entry.id, { label: label.trim().slice(0, 120), kcal: n, ...(food ? { meal } : {}), ...(at != null && at !== entry.at ? { at, timeSet: true } : {}) });
     onDone();
   };
   return (
@@ -42,6 +75,11 @@ function EntryEditor({ day, entry, onDone }: { day: string; entry: Entry; onDone
       <View style={s.row}>
         <TextInput value={label} onChangeText={setLabel} placeholder={food ? 'Food' : 'Workout'} placeholderTextColor={C.dim} style={s.input} accessibilityLabel="Name" maxLength={120} />
         <TextInput value={kcal} onChangeText={setKcal} keyboardType="number-pad" style={[s.input, { flexGrow: 0, flexShrink: 0, flexBasis: 84, width: 84 }]} accessibilityLabel="Calories" onSubmitEditing={save} />
+      </View>
+      <View style={[s.row, { gap: 8 }]}>
+        <Text style={s.dim}>Time</Text>
+        <TimeInput value={time} onChange={setTime} />
+        <TimeMark set={!!entry.timeSet || time !== hhmm(entry.at)} />
       </View>
       {food && (
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
@@ -108,7 +146,7 @@ const MOUSE = Platform.OS === 'web' && typeof window !== 'undefined' && !!window
  * A logged item. Swiping left reveals the actions. This is a plain horizontal scroll that snaps
  * open or closed, so the browser (or OS) decides the direction: vertical drags always scroll the page.
  */
-export function EntryRow({ day, entry, card }: { day: string; entry: Entry; card?: string }) {
+export function EntryRow({ day, entry, card, inset }: { day: string; entry: Entry; card?: string; inset?: boolean }) {
   const { removeEntry, toggleFavorite, isFavorite } = useStore();
   const dz = useDrag();
   const lifted = dz?.drag?.id === entry.id;
@@ -143,11 +181,14 @@ export function EntryRow({ day, entry, card }: { day: string; entry: Entry; card
         snapToOffsets={[0, actionsW]}
         snapToEnd={false}
         style={snap}>
-        <View style={[s.row, snapItem('start'), { width: width || '100%', justifyContent: 'space-between', paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: C.line, backgroundColor: lifted ? C.panel : C.bg }]}>
-          {dz && card && <Grip id={entry.id} label={entry.label || 'entry'} />}
+        <View style={[s.row, snapItem('start'), { width: width || '100%', justifyContent: 'space-between', paddingVertical: 8, paddingHorizontal: inset ? 12 : 0, borderBottomWidth: 1, borderBottomColor: C.line, backgroundColor: lifted ? C.panel : C.bg }]}>
+          {dz && card && food && <Grip id={entry.id} label={entry.label || 'entry'} />}
           <View style={{ flex: 1 }}>
             <Text style={s.body} numberOfLines={2}>{fav ? '★ ' : ''}{entry.label || (food ? 'Food' : 'Workout')}</Text>
-            <Text style={s.dim}>{new Date(entry.at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}</Text>
+            <View style={[s.row, { gap: 4 }]}>
+              <Text style={s.dim}>{new Date(entry.at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}</Text>
+              <TimeMark set={!!entry.timeSet} />
+            </View>
           </View>
           <Text style={{ color: food ? C.coral : C.glow, fontSize: 16, fontVariant: ['tabular-nums'] }}>
             {food ? '+' : '−'}{fmt(entry.kcal)}

@@ -20,19 +20,12 @@ test('a drop lands on the card under the pointer, at the slot between rows', () 
   assert.deepEqual(dropSpot(500, cards, rows, 'eggs'), { card: 'lunch', index: 2 }); // past the end: nearest card
 });
 
-test('dropping food on another meal moves it there, between its new neighbours', () => {
-  // eggs onto lunch between apple (12:30, newest) and bowl (12:00)
-  const p = dropEntry(day, 'eggs', 'lunch', 1);
-  assert.deepEqual(p, { at: 12.25 * H, meal: 'lunch' });
-  assert.deepEqual(dropEntry(day, 'eggs', 'lunch', 0), { at: 12.5 * H + 60_000, meal: 'lunch' });
+test('dropping food on another meal moves it there and keeps its time', () => {
+  assert.deepEqual(dropEntry(day, 'eggs', 'lunch', 1), { meal: 'lunch' });
 });
 
-test('reordering inside a meal changes only the time; dropping in place does nothing', () => {
-  assert.deepEqual(dropEntry(day, 'eggs', 'breakfast', 0), { at: 8.5 * H + 60_000 });
-  assert.equal(dropEntry(day, 'eggs', 'breakfast', 1), null);
-});
-
-test('food and workouts stay in their own kind of card', () => {
+test('dropping in its own meal, or moving workouts, does nothing', () => {
+  assert.equal(dropEntry(day, 'eggs', 'breakfast', 0), null);
   assert.equal(dropEntry(day, 'run', 'lunch', 0), null);
   assert.equal(dropEntry(day, 'eggs', 'exercise', 0), null);
   assert.equal(dropTime(5, 4, 0), 4);

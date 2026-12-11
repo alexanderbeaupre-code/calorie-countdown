@@ -75,7 +75,11 @@ function DayLogCards({ day }: { day: string }) {
                 </View>
               </View>
               {on && (g.key === 'exercise' ? <View style={{ marginTop: 8 }}><ExerciseSearch day={day} /></View> : <View style={{ marginTop: 8 }}><FoodSearch meal={g.key as Meal} day={day} /></View>)}
-              {g.items.map((e) => <EntryRow key={e.id} day={day} entry={e} card={g.key} />)}
+              {g.items.length > 0 && (
+                <View style={{ backgroundColor: C.bg, borderRadius: 12, overflow: 'hidden', marginTop: 8 }}>
+                  {g.items.map((e) => <EntryRow key={e.id} day={day} entry={e} card={g.key} inset />)}
+                </View>
+              )}
             </View>
           </View>
         );
