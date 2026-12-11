@@ -11,6 +11,8 @@
 import type { Nutrients } from './nutrients';
 import type { Phase, Plan } from './plan';
 
+import type { Reading } from './biometrics';
+
 export const KCAL_PER_LB = 3500;
 const DAY_MS = 86_400_000;
 
@@ -87,6 +89,8 @@ export type DayLog = {
   weightLb?: number; // weigh-in for that day, if any
   /** For a day with no food logged: 'fast' = really ate nothing; 'skip' = leave it out instead of assuming maintenance. */
   status?: DayStatus;
+  /** Biometric readings that day other than weight (body fat, blood pressure, ...). */
+  bio?: Reading[];
 };
 export type DayStatus = 'fast' | 'skip';
 
