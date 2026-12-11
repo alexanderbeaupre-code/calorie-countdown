@@ -8,7 +8,7 @@ import {
   overallClock, parseKey, todayClock, todayKey, trendWeights, type Days, type Meal, type Profile,
 } from '@/core/clock';
 import { activePlan, planTargets, type PhaseProgress } from '@/core/plan';
-import { mealPlanOf, nextMeal } from '@/core/mealplan';
+import { closedOn, mealPlanOf, nextMeal, type PlannedMeal } from '@/core/mealplan';
 import type { BurnModel } from '@/core/burn';
 import type { ClockMode } from '@/data/store';
 import { useStore } from '@/data/store';
@@ -166,8 +166,49 @@ function Clock({ profile: base, days, mode, burn }: { profile: Profile; days: Da
 }
 
 /** Next meal: calories until the next meal is earned, counting down live like the day clock. */
+/** Close a meal: what's left of it (or what went over) moves to the meals still ahead today. */
+function CloseMeal({ meals, todayK, now }: { meals: PlannedMeal[]; todayK: string; now: Date }) {
+  const { rawProfile, setPrefs } = useStore();
+  const closed = rawProfile ? closedOn(rawProfile, todayK) : [];
+  const t = now.getTime();
+  // the latest meal whose time has come or that has food logged
+  const due = meals.filter((m) => !m.closed && (m.logged > 0 || t >= m.t));
+  const cand = due[due.length - 1] ?? null;
+  const last = [...meals].reverse().find((m) => m.closed) ?? null;
+  const setClosed = (keys: string[]) => setPrefs({ closedMeals: keys.length ? { day: todayK, keys } : null });
+  if (!cand && !last) return null;
+  let note = '';
+  if (cand) {
+    const diff = Math.round(cand.kcal - cand.logged);
+    const ahead = meals.filter((m) => !m.closed && m.t > cand.t).map((m) => m.label.toLowerCase());
+    const names = ahead.length > 1 ? `${ahead.slice(0, -1).join(', ')} and ${ahead[ahead.length - 1]}` : ahead[0];
+    note = !ahead.length
+      ? `Done with ${cand.label.toLowerCase()}? Closing it settles it at ${fmt(cand.logged)}.`
+      : Math.abs(diff) < 10
+        ? `Done with ${cand.label.toLowerCase()}? It’s right on plan, so ${names} stay the same.`
+        : diff > 0
+          ? `Done with ${cand.label.toLowerCase()}? The ${fmt(diff)} you didn’t eat moves to ${names}.`
+          : `Done with ${cand.label.toLowerCase()}? You went ${fmt(-diff)} over, so ${names} get smaller to match.`;
+  }
+  return (
+    <View style={{ marginTop: 14, gap: 8 }}>
+      {cand && (
+        <>
+          <Text style={[s.dim, { textAlign: 'center' }]}>{note}</Text>
+          <Button label={`Close ${cand.label.toLowerCase()}`} onPress={() => setClosed([...closed, cand.key])} style={{ alignSelf: 'center' }} />
+        </>
+      )}
+      {last && (
+        <Pressable onPress={() => setClosed(closed.filter((k) => k !== last.key))} accessibilityRole="button" style={{ alignSelf: 'center', minHeight: 36, justifyContent: 'center' }}>
+          <Text style={[s.dim, { color: C.teal }]}>{last.label} closed at {fmt(last.logged)} · Reopen</Text>
+        </Pressable>
+      )}
+    </View>
+  );
+}
+
 function MealView({ profile, days, todayK, now }: { profile: Profile; days: Days; todayK: string; now: Date }) {
-  const e = nextMeal(mealPlanOf(profile), profile, days[todayK], now);
+  const e = nextMeal(mealPlanOf(profile), profile, days[todayK], now, closedOn(profile, todayK));
   if (!e.meals.length) {
     return (
       <>
@@ -184,6 +225,7 @@ function MealView({ profile, days, todayK, now }: { profile: Profile; days: Days
         <Text style={[s.body, { textAlign: 'center', fontWeight: '600' }]}>
           {e.left <= 0 ? 'Today’s budget is used up. The Today clock shows where you’ll finish.' : `Planned meals done. ${fmt(e.left)} left today if you want more.`}
         </Text>
+        <CloseMeal meals={e.meals} todayK={todayK} now={now} />
       </>
     );
   }
@@ -193,7 +235,7 @@ function MealView({ profile, days, todayK, now }: { profile: Profile; days: Days
   const text = isReady
     ? `${n} is ready: eat about ${fmt(e.want)}${-e.value >= 25 ? `, plus ${fmt(-e.value)} banked` : ''}.`
     : e.ready
-      ? `${n} (about ${fmt(e.want)}) is ready at ${clockTime(new Date(e.ready))}${e.avail < 0 ? `. You’re ${fmt(-e.avail)} ahead of pace, so it’s later than planned` : ''}.${e.moved > 0 ? ` Your workouts moved it up by ${fmt(e.moved)}.` : ''}`
+      ? `${n} (about ${fmt(e.want)}) is ready at ${clockTime(new Date(e.ready))}${e.avail <= -25 ? `. You’re ${fmt(-e.avail)} ahead of pace, so it’s later than planned` : ''}.${e.moved > 0 ? ` Your workouts moved it up by ${fmt(e.moved)}.` : ''}`
       : `${n} won’t be fully earned today. You have ${fmt(Math.max(0, e.avail))} earned to eat now.`;
   return (
     <>
@@ -206,6 +248,7 @@ function MealView({ profile, days, todayK, now }: { profile: Profile; days: Days
         <Stat value={e.after ? `${e.after.label} ${clockTime(new Date(e.after.t))}` : 'last meal'} label="after that" />
       </View>
       <Bar frac={e.want > 0 ? Math.max(0, e.avail) / e.want : 1} color={color} />
+      <CloseMeal meals={e.meals} todayK={todayK} now={now} />
     </>
   );
 }
