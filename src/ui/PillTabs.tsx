@@ -4,6 +4,7 @@ import { PanResponder, Pressable, ScrollView, Text, View, type LayoutRectangle }
 import { movePill } from '@/core/pills';
 
 import { RemoveBadge } from './RemoveBadge';
+import { setScrollLock } from './scrollLock';
 import { C, hov } from './theme';
 
 export type Pill = { key: string; label: string; sub: string };
@@ -24,7 +25,7 @@ export function PillTabs({ pills, value, onChange, color, soft, onAdd, adding, r
   const reorderRef = useRef(onReorder);
   reorderRef.current = onReorder;
 
-  const set = (d: { from: number; dx: number } | null) => { dragRef.current = d; setDrag(d); };
+  const set = (d: { from: number; dx: number } | null) => { dragRef.current = d; setDrag(d); setScrollLock(!!d); };
   // the new index: how many of the other pills sit left of the dragged pill's middle
   const target = (d: { from: number; dx: number }) => {
     const b = boxes.current[d.from];

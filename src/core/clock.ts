@@ -43,6 +43,8 @@ export type Profile = {
   pastPhases?: Phase[];
   /** Meals closed on `day` (Next meal clock): their leftover or overage moves to the meals still ahead. */
   closedMeals?: { day: string; keys: string[] } | null;
+  /** A meal you chose to wait for until its planned time (Next meal clock), today only. */
+  waitMeal?: { day: string; key: string } | null;
   /** Quick-pick pills added to Move and Biometrics (the defaults always show). */
   movePills?: string[];
   bioPills?: string[];

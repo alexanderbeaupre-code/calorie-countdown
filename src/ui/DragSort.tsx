@@ -8,6 +8,7 @@ import { PanResponder, Text, View } from 'react-native';
 
 import { dropSpot } from '@/core/dragdrop';
 
+import { setScrollLock } from './scrollLock';
 import { C } from './theme';
 
 type Rect = { y: number; h: number };
@@ -54,14 +55,15 @@ export function DragZone({ children, onDrop }: { children: ReactNode; onDrop: (i
         onStartShouldSetPanResponderCapture: () => true,
         onMoveShouldSetPanResponderCapture: () => true,
         onPanResponderTerminationRequest: () => false,
-        onPanResponderGrant: (e) => { measure(); start.current = e.nativeEvent.pageY; setDrag({ id, dy: 0, over: null }); },
+        onPanResponderGrant: (e) => { setScrollLock(true); measure(); start.current = e.nativeEvent.pageY; setDrag({ id, dy: 0, over: null }); },
         onPanResponderMove: (_e, g) => setDrag({ id, dy: g.dy, over: spot(start.current + g.dy)?.card ?? null }),
         onPanResponderRelease: (_e, g) => {
           const s = Math.abs(g.dy) > 6 ? spot(start.current + g.dy) : null;
           setDrag(null);
+          setScrollLock(false);
           if (s) dropRef.current(id, s.card, s.index);
         },
-        onPanResponderTerminate: () => setDrag(null),
+        onPanResponderTerminate: () => { setDrag(null); setScrollLock(false); },
       }).panHandlers;
       handlers.current.set(id, h);
       return h;
@@ -78,7 +80,7 @@ export function Grip({ id, label }: { id: string; label: string }) {
   if (!d) return null;
   return (
     <View {...d.grip(id)} accessibilityLabel={`Drag ${label}`} accessibilityHint="Drag to reorder or move to another meal"
-      style={{ width: 26, alignSelf: 'stretch', alignItems: 'center', justifyContent: 'center', cursor: 'grab' } as object}>
+      style={{ width: 26, alignSelf: 'stretch', alignItems: 'center', justifyContent: 'center', cursor: 'grab', touchAction: 'none' } as object}>
       <Text style={{ color: C.dim, fontSize: 14, letterSpacing: -2 }}>⋮⋮</Text>
     </View>
   );

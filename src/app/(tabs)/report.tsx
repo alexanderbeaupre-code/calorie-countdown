@@ -17,6 +17,7 @@ import { DateField } from '@/ui/DateField';
 import { mealPills, mealPlanOf } from '@/core/mealplan';
 import { DragZone, dropEntry, useDrag } from '@/ui/DragSort';
 import { ExerciseSearch } from '@/ui/ExerciseSearch';
+import { useScrollLock } from '@/ui/scrollLock';
 import { BioRows, Biometrics } from '@/ui/Biometrics';
 import { NoteRows, Notes } from '@/ui/Notes';
 import { FoodSearch } from '@/ui/FoodSearch';
@@ -439,6 +440,7 @@ function RangeReport({ range, todayK, openDay }: { range: Exclude<Range, 'day'>;
 export default function ReportScreen() {
   useThemeMode(); // re-render on light/dark switch
   const { profile } = useStore();
+  const locked = useScrollLock();
   const todayK = todayKey(profile);
   const [range, setRange] = useState<Range>('day');
   const [day, setDay] = useState(todayK);
@@ -459,7 +461,7 @@ export default function ReportScreen() {
 
   return (
     <SafeAreaView style={s.screen} edges={['top']}>
-      <ScrollView contentContainerStyle={s.scroll} keyboardShouldPersistTaps="handled">
+      <ScrollView contentContainerStyle={s.scroll} keyboardShouldPersistTaps="handled" scrollEnabled={!locked}>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ flexGrow: 1, justifyContent: 'center' }} style={{ marginBottom: 12 }}>
           <Segmented value={range} options={RANGES} onChange={setRange} />
         </ScrollView>

@@ -73,3 +73,25 @@ test('pill lists keep your order, and start from the defaults plus older extras'
   assert.deepEqual(movePill(['a', 'b', 'c', 'd'], 0, 2), ['b', 'c', 'a', 'd']);
   assert.deepEqual(movePill(['a', 'b', 'c', 'd'], 3, 0), ['d', 'a', 'b', 'c']);
 });
+
+test('a later meal keeps its workout share; waiting counts down to the planned time', async () => {
+  const { nextMeal, DEFAULT_PLAN } = await import('../src/core/mealplan.ts');
+  const p = { weightLb: 200, goalLb: 180, heightIn: 70, age: 35, sex: 'm' as const, activity: 1.375, deficitTarget: 0, burnOverride: 1800, dayStartHour: 0 };
+  const day = (h: number) => new Date(2026, 11, 11, h, 0).getTime();
+  const d = { entries: [
+    { id: 'b', kind: 'food' as const, kcal: 400, label: 'Eggs', at: day(8), meal: 'breakfast' },
+    { id: 'l', kind: 'food' as const, kcal: 550, label: 'Bowl', at: day(12), meal: 'lunch' },
+    { id: 'r', kind: 'exercise' as const, kcal: 850, label: 'Run', at: day(13) },
+  ] };
+  const now = new Date(2026, 11, 11, 14, 0);
+  const e = nextMeal(DEFAULT_PLAN, p, d, now);
+  // snack 200 and dinner 650 share the 850 run: +200 and +650
+  assert.equal(e.next?.key, 'snack');
+  assert.equal(Math.round(e.full), 400);
+  // only the snack's own share is available now, not dinner's
+  assert.equal(Math.round(e.avail), 300); // earned 1,050 by 2 PM − 950 eaten + 850 run − 650 held for dinner
+  const w = nextMeal(DEFAULT_PLAN, p, d, now, [], 'snack');
+  assert.equal(w.waiting, true);
+  assert.equal(w.ready, new Date(2026, 11, 11, 15, 30).getTime());
+  assert.ok(w.value > 0);
+});
