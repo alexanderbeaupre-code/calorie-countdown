@@ -13,9 +13,10 @@ import { formatNote, noteDef } from '@/core/notes';
 import { useStore } from '@/data/store';
 import { Button, Segmented } from '@/ui/Button';
 import { Notice } from '@/ui/Notice';
+import { Confirm } from '@/ui/Confirm';
 import { WentWild } from '@/ui/WentWild';
 import { WILD, WILD_LABEL } from '@/core/wild';
-import { C, F, fmt, s, signed, useThemeMode } from '@/ui/theme';
+import { C, F, fmt, hov, s, signed, useThemeMode } from '@/ui/theme';
 
 function finalValue(p: Profile, days: Days, k: string, todayK: string, now: Date) {
   if (k > todayK) return null;
@@ -41,9 +42,10 @@ function tone(v: number | null, target: number) {
 
 export default function CalendarScreen() {
   useThemeMode(); // re-render on light/dark switch
-  const { profile, rawProfile, days, burn, meals, setDayStatus } = useStore();
+  const { profile, rawProfile, days, burn, meals, setDayStatus, removeEntry } = useStore();
   const [wild, setWild] = useState(false);
   const [wildMsg, setWildMsg] = useState('');
+  const [pending, setPending] = useState<'maint' | 'fast' | 'skip' | 'wild' | null>(null);
   const now = new Date();
   const todayK = todayKey(profile, now);
   const [month, setMonth] = useState(() => new Date(now.getFullYear(), now.getMonth(), 1));
@@ -116,15 +118,63 @@ export default function CalendarScreen() {
   if (!isToday && sel < todayK && !hasFood(d))
     note = d?.status === 'fast' ? 'Marked as a fast: nothing eaten, so the whole day’s burn counts.' : d?.status === 'skip' ? 'Left out: this day isn’t counted.' : 'Nothing logged, so this day counts as maintenance. Mark it below if that’s not right.';
 
-  // For a day with no food: maintenance (the default guess), a fast, or left out
-  const dayChoice = sel <= todayK && !hasFood(d) ? (
-    <View style={{ marginTop: 10, gap: 6 }}>
-      <Text style={s.dim}>{isToday ? 'Nothing eaten yet today' : 'No food logged'}. Count it as:</Text>
-      <Segmented
-        value={d?.status ?? 'maint'}
-        onChange={(v) => setDayStatus(sel, v === 'maint' ? null : v)}
-        options={[{ value: 'maint', label: 'Maintenance' }, { value: 'fast', label: 'Fasted' }, { value: 'skip', label: 'Don’t count' }]}
-      />
+  // Count it as: one row for every day up to today. Logged days can be erased into Maintenance,
+  // Fasted or Don't count; Went wild adds an AI estimate. Every change asks first.
+  type Choice = 'maint' | 'fast' | 'skip' | 'wild';
+  const logged = !!d && d.entries.length > 0;
+  const hasWild = !!d?.entries.some((e) => e.kind === 'food' && e.meal === WILD);
+  const current: Choice | 'logged' = hasWild ? 'wild' : logged ? 'logged' : (d?.status ?? 'maint');
+  const choices: { v: Choice | 'logged'; label: string }[] = [
+    ...(logged && !hasWild ? [{ v: 'logged' as const, label: 'As logged' }] : []),
+    { v: 'maint', label: 'Maintenance' }, { v: 'fast', label: 'Fasted' }, { v: 'skip', label: 'Don’t count' },
+    ...(rawProfile?.wentWild !== false ? [{ v: 'wild' as const, label: 'Went wild' }] : []),
+  ];
+  const dayName = parseKey(sel).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+  const words: Record<Choice, string> = { maint: 'Maintenance', fast: 'Fasted', skip: 'Don’t count', wild: 'Went wild' };
+  const meaning: Record<Exclude<Choice, 'wild'>, string> = {
+    maint: 'The day counts as eating exactly your burn: no deficit, no surplus.',
+    fast: 'The day counts as eating nothing, so the whole burn is a deficit.',
+    skip: 'The day is left out of your totals and averages.',
+  };
+  const ask: { title: string; body: string; confirm: string } | null = !pending ? null
+    : pending === 'wild'
+      ? logged
+        ? { title: `Went wild on ${dayName}?`, body: `Describe what you ate and drank and AI estimates it. It’s added on top of the ${fmt(eaten(d))} kcal already logged.`, confirm: 'Continue' }
+        : { title: `Went wild on ${dayName}?`, body: 'Describe what you ate and drank and AI estimates it for you to check and log.', confirm: 'Continue' }
+      : logged
+        ? { title: `Erase ${dayName}?`, body: `This deletes the ${d!.entries.length} food and exercise ${d!.entries.length === 1 ? 'entry' : 'entries'} logged that day and counts it as ${words[pending]}. ${meaning[pending]} Weight, biometrics and notes stay. This can’t be undone.`, confirm: `Erase and count as ${words[pending]}` }
+        : { title: `Count ${dayName} as ${words[pending]}?`, body: meaning[pending], confirm: `Count as ${words[pending]}` };
+  const apply = () => {
+    const v = pending;
+    setPending(null);
+    if (!v) return;
+    if (v === 'wild') { setWild(true); return; }
+    if (logged) for (const e of d!.entries) removeEntry(sel, e.id);
+    setDayStatus(sel, v === 'maint' ? null : v);
+    setWildMsg(logged ? `Erased. ${dayName} now counts as ${words[v]}.` : `${dayName} counts as ${words[v]}.`);
+  };
+  const dayChoice = sel <= todayK ? (
+    <View style={{ marginTop: 12, gap: 6 }}>
+      <Text style={s.dim}>Count it as</Text>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+        {choices.map((c) => {
+          const on = c.v === current;
+          return (
+            <Pressable key={c.v} disabled={c.v === 'logged' || (on && c.v !== 'wild')} onPress={() => { if (c.v !== 'logged') setPending(c.v); }}
+              accessibilityRole="radio" accessibilityState={{ selected: on }}
+              style={(st) => ({ paddingHorizontal: 12, minHeight: 38, justifyContent: 'center', borderRadius: 10, borderWidth: 1,
+                borderColor: on ? (c.v === 'wild' ? C.coral : C.glow) : hov(st) ? C.ink : C.line,
+                backgroundColor: on ? (c.v === 'wild' ? C.coralSoft : C.glowSoft) : 'transparent' })}>
+              <Text style={{ color: on ? (c.v === 'wild' ? C.coral : C.glow) : C.ink, fontSize: 14, fontWeight: '600' }}>{c.label}</Text>
+            </Pressable>
+          );
+        })}
+      </View>
+      {wild && <WentWild key={sel} day={sel} onDone={(m) => { setWild(false); setWildMsg(m); }} />}
+      {wild && <Button label="Cancel" onPress={() => setWild(false)} />}
+      <Notice text={wildMsg} color={C.ink} onClear={() => setWildMsg('')} />
+      <Confirm open={!!ask} title={ask?.title ?? ''} body={ask?.body ?? ''} confirm={ask?.confirm ?? ''} tone={pending === 'wild' ? 'food' : undefined}
+        onConfirm={apply} onCancel={() => setPending(null)} />
     </View>
   ) : null;
 
@@ -204,13 +254,6 @@ export default function CalendarScreen() {
             <View style={{ marginTop: 10 }}>
               <Button label="Open in Report" primary onPress={() => router.navigate({ pathname: '/report', params: { day: sel, t: String(Date.now()) } })}
                 accessibilityLabel={`Open ${sel} in Report`} />
-            </View>
-          )}
-          {sel <= todayK && rawProfile?.wentWild !== false && (
-            <View style={{ marginTop: 10 }}>
-              <Button label={wild ? 'Close' : 'Went wild'} tone="food" onPress={() => setWild(!wild)} accessibilityLabel={wild ? 'Close Went wild' : 'Went wild: estimate a day you couldn’t track'} />
-              {wild && <WentWild key={sel} day={sel} onDone={(m) => { setWild(false); setWildMsg(m); }} />}
-              <Notice text={wildMsg} color={C.coral} onClear={() => setWildMsg('')} />
             </View>
           )}
         </View>
