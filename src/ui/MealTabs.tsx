@@ -1,75 +1,41 @@
 /**
- * Meal tabs for the Eat section: pick a meal to see its foods and add to it.
- * A small + adds the user's own category (e.g. "Dessert").
+ * Meal tabs for the Eat section: your meal plan's meals in time order (set them in Settings, Your meals).
+ * A meal set to 0 is left out unless food is logged there.
  */
-import { useState } from 'react';
-import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { router } from 'expo-router';
+import { Pressable, ScrollView, Text } from 'react-native';
 
-import { allMeals, type Meal } from '@/core/clock';
+import type { Meal } from '@/core/clock';
+import { mealPills, mealPlanOf } from '@/core/mealplan';
 import { useStore } from '@/data/store';
 
-import { Button } from './Button';
-import { RemoveBadge } from './RemoveBadge';
-import { C, fmt, s, hov } from './theme';
+import { C, fmt, hov } from './theme';
 
 export function MealTabs({ value, onChange, totals }: { value: Meal; onChange: (m: Meal) => void; totals: Record<Meal, number> }) {
-  const { meals, addMeal, removeMeal } = useStore();
-  const [adding, setAdding] = useState(false);
-  const [name, setName] = useState('');
-  const list = allMeals(meals);
-
-  const create = () => {
-    const id = addMeal(name);
-    if (id) {
-      onChange(id);
-      setName('');
-      setAdding(false);
-    }
-  };
-
+  const { rawProfile, meals } = useStore();
+  const list = mealPills(mealPlanOf(rawProfile, meals), totals);
   return (
-    <View style={{ gap: 8 }}>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6, paddingRight: 4 }}>
-        {list.map((m) => {
-          const on = m.value === value;
-          const kcal = totals[m.value] ?? 0;
-          return (
-            <Pressable
-              key={m.value}
-              onPress={() => onChange(m.value)}
-              accessibilityRole="tab"
-              accessibilityState={{ selected: on }}
-              accessibilityLabel={`${m.label}${kcal ? `, ${kcal} calories` : ''}`}
-              style={(st) => ({
-                minWidth: 76, minHeight: 52, paddingHorizontal: 12, borderRadius: 12, borderWidth: 1,
-                borderColor: on || hov(st) ? C.coral : C.line, backgroundColor: on ? C.coralSoft : C.panel,
-                alignItems: 'center', justifyContent: 'center',
-              })}>
-              <Text style={{ color: on ? C.coral : C.ink, fontSize: 14, fontWeight: '600' }} numberOfLines={1}>{m.label}</Text>
-              <Text style={{ color: on ? C.coral : C.dim, fontSize: 13, fontVariant: ['tabular-nums'] }}>{kcal ? `+${fmt(kcal)}` : '—'}</Text>
-              {meals.some((c) => c.value === m.value) && !kcal && <RemoveBadge label={m.label} onPress={() => { removeMeal(m.value); if (on) onChange('snack'); }} />}
-            </Pressable>
-          );
-        })}
-        <Pressable
-          onPress={() => setAdding(!adding)}
-          accessibilityRole="button"
-          accessibilityLabel="Add a meal category"
-          style={(st) => ({
-            width: 44, minHeight: 52, borderRadius: 12, borderWidth: 1, borderStyle: 'dashed',
-            borderColor: hov(st) || adding ? C.coral : C.line, alignItems: 'center', justifyContent: 'center',
-          })}>
-          <Text style={{ color: C.coral, fontSize: 22, lineHeight: 26 }}>{adding ? '×' : '+'}</Text>
-        </Pressable>
-      </ScrollView>
-
-      {adding && (
-        <View style={s.row}>
-          <TextInput value={name} onChangeText={setName} placeholder="New category, e.g. Dessert" placeholderTextColor={C.dim} style={s.input}
-            autoFocus onSubmitEditing={create} accessibilityLabel="New meal category name" maxLength={24} />
-          <Button label="Add" tone="food" primary onPress={create} disabled={!name.trim()} />
-        </View>
-      )}
-    </View>
+    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6, paddingRight: 4 }}>
+      {list.map((m) => {
+        const on = m.key === value;
+        const kcal = totals[m.key] ?? 0;
+        return (
+          <Pressable key={m.key} onPress={() => onChange(m.key)} accessibilityRole="tab" accessibilityState={{ selected: on }}
+            accessibilityLabel={`${m.label}${kcal ? `, ${kcal} calories` : ''}`}
+            style={(st) => ({
+              minWidth: 76, minHeight: 52, paddingHorizontal: 12, borderRadius: 12, borderWidth: 1,
+              borderColor: on || hov(st) ? C.coral : C.line, backgroundColor: on ? C.coralSoft : C.panel,
+              alignItems: 'center', justifyContent: 'center',
+            })}>
+            <Text style={{ color: on ? C.coral : C.ink, fontSize: 14, fontWeight: '600' }} numberOfLines={1}>{m.label}</Text>
+            <Text style={{ color: on ? C.coral : C.dim, fontSize: 13, fontVariant: ['tabular-nums'] }}>{kcal ? `+${fmt(kcal)}` : '—'}</Text>
+          </Pressable>
+        );
+      })}
+      <Pressable onPress={() => router.navigate({ pathname: '/settings', params: { page: 'config', t: String(Date.now()) } })} accessibilityRole="button" accessibilityLabel="Change your meals in Settings"
+        style={(st) => ({ width: 44, minHeight: 52, borderRadius: 12, borderWidth: 1, borderStyle: 'dashed', borderColor: hov(st) ? C.coral : C.line, alignItems: 'center', justifyContent: 'center' })}>
+        <Text style={{ color: C.coral, fontSize: 22, lineHeight: 26 }}>+</Text>
+      </Pressable>
+    </ScrollView>
   );
 }

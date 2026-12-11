@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Pressable, Text, TextInput, View } from 'react-native';
 
 import { todayKey } from '@/core/clock';
+import { pillList } from '@/core/pills';
 import { DEFAULT_EXERCISE_PILLS, EXERCISES, exerciseKcal, exerciseOf, searchExercises, type Exercise } from '@/core/exercises';
 import { useStore } from '@/data/store';
 
@@ -67,9 +68,9 @@ export function ExerciseSearch({ day }: { day?: string }) {
   const [saved, setSaved] = useState(false);
   const [added, setAdded] = useState('');
   const k = day ?? todayKey(profile);
-  const mine = (rawProfile?.movePills ?? []).filter((x) => EXERCISES.some((e) => e.key === x) && !DEFAULT_EXERCISE_PILLS.includes(x));
-  const pillKeys = [...DEFAULT_EXERCISE_PILLS, ...mine];
-  const addPill = (key: string) => { if (!pillKeys.includes(key)) setPrefs({ movePills: [...mine, key] }); setPick(key); setAdding(false); setAq(''); };
+  const pillKeys = pillList(rawProfile?.pills?.move, DEFAULT_EXERCISE_PILLS, rawProfile?.movePills ?? [], (x) => EXERCISES.some((e) => e.key === x));
+  const setPills = (move: string[]) => setPrefs({ pills: { ...(rawProfile?.pills ?? {}), move } });
+  const addPill = (key: string) => { if (!pillKeys.includes(key)) setPills([...pillKeys, key]); setPick(key); setAdding(false); setAq(''); };
   const addResults = adding ? (aq.trim() ? searchExercises(aq.trim()) : EXERCISES).filter((e) => !pillKeys.includes(e.key)).slice(0, 12) : [];
   const onDay = days[k]?.entries.filter((e) => e.kind === 'exercise') ?? [];
   const pills = pillKeys.map((key) => {
@@ -86,7 +87,7 @@ export function ExerciseSearch({ day }: { day?: string }) {
     <View style={{ gap: 8 }}>
       <PillTabs pills={pills} value={pick} onChange={(key) => { setPick(pick === key ? null : key); setOpen(null); setQ(''); setAdded(''); setAdding(false); }} color={C.glow} soft={C.glowSoft}
         onAdd={() => { setAdding(!adding); setPick(null); }} adding={adding}
-        removable={mine} onRemove={(k) => { setPrefs({ movePills: mine.filter((x) => x !== k) }); if (k === pick) setPick(null); }} />
+        removable={pillKeys} onRemove={(k) => { setPills(pillKeys.filter((x) => x !== k)); if (k === pick) setPick(null); }} onReorder={setPills} />
       {adding && (
         <View style={{ gap: 6, backgroundColor: C.field, borderRadius: 12, padding: 10 }}>
           <TextInput value={aq} onChangeText={setAq} placeholder="Add a favorite (e.g. swim)" placeholderTextColor={C.dim} style={[s.input, { flex: 0 }]} autoFocus accessibilityLabel="Find an exercise to add" />

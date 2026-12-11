@@ -38,7 +38,7 @@ export type Profile = {
   manualBurn?: number | null; // burnMode 'manual'
   bodyFat?: number | null; // body-fat %, optional: the formula then works from lean mass
   /** Meal times (minutes after midnight) and sizes for the Next meal clock; see mealplan.ts. */
-  mealPlan?: Partial<Record<string, { at: number; kcal: number }>> | null;
+  mealPlan?: Partial<Record<string, { at: number; kcal: number; label?: string }>> | null;
   /** Finished or replaced cuts and bulks, for the Cut and Bulk reports. */
   pastPhases?: Phase[];
   /** Meals closed on `day` (Next meal clock): their leftover or overage moves to the meals still ahead. */
@@ -48,6 +48,8 @@ export type Profile = {
   bioPills?: string[];
   /** Pills added to Notes (Note, Hunger, Energy and Mood always show). */
   notePills?: string[];
+  /** Full pill lists in your order (Move, Biometrics, Notes); replaces the extras-only lists above. */
+  pills?: import('./pills').PillLists | null;
 };
 export type BurnMode = 'measured' | 'formula' | 'manual';
 

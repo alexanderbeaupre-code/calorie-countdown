@@ -5,7 +5,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { maintenanceOver, burnSeries, unlockNote, type BurnModel } from '@/core/burn';
 import {
-  addDays, allMeals, dailyBurn, dayGrade, eaten, endOfDayAssumed, endOfDayLogged, exercised, formulaBurn, hasFood, KCAL_PER_LB,
+  addDays, allMeals, dailyBurn, mealTotals, dayGrade, eaten, endOfDayAssumed, endOfDayLogged, exercised, formulaBurn, hasFood, KCAL_PER_LB,
   mealLabel, mealOf, netVsBurn, parseKey, todayClock, todayKey, trendWeights, type DayLog, type Meal, type Profile,
 } from '@/core/clock';
 import { dayNutrition, macroSplit, targets, type Nutrients } from '@/core/nutrients';
@@ -14,6 +14,7 @@ import { useStore } from '@/data/store';
 import { Button, Segmented } from '@/ui/Button';
 import { BurnChart, NetChart, type NetBar } from '@/ui/Charts';
 import { DateField } from '@/ui/DateField';
+import { mealPills, mealPlanOf } from '@/core/mealplan';
 import { ExerciseSearch } from '@/ui/ExerciseSearch';
 import { BioRows, Biometrics } from '@/ui/Biometrics';
 import { NoteRows, Notes } from '@/ui/Notes';
@@ -42,48 +43,23 @@ const withBurn = (p: Profile, burn: BurnModel | null, k: string): Profile => (bu
 
 /** The day's log as meal cards, each with its own + Add. */
 function DayLogCards({ day }: { day: string }) {
-  const { days, meals, addMeal, removeMeal } = useStore();
+  const { days, meals, rawProfile } = useStore();
   const [open, setOpen] = useState<string | null>(null);
-  const [adding, setAdding] = useState(false);
-  const [name, setName] = useState('');
   const items = [...(days[day]?.entries ?? [])].sort((a, b) => b.at - a.at);
-  const ids = allMeals(meals).map((m) => m.value);
+  // the meal plan's meals in time order (set in Settings, Your meals), plus any other meal with food that day
+  const ids = mealPills(mealPlanOf(rawProfile, meals), mealTotals(days[day])).map((m) => m.key);
   for (const e of items) if (e.kind === 'food' && !ids.includes(mealOf(e))) ids.push(mealOf(e));
   const groups = [
     ...ids.map((m) => ({ key: m, title: mealLabel(m, meals), sign: '+', color: C.coral, items: items.filter((e) => e.kind === 'food' && mealOf(e) === m) })),
     { key: 'exercise', title: 'Exercise', sign: '−', color: C.glow, items: items.filter((e) => e.kind === 'exercise') },
   ];
-  const addCat = () => {
-    const id = addMeal(name.trim());
-    if (id) {
-      setName('');
-      setAdding(false);
-      setOpen(id);
-    }
-  };
-  const newCat = adding ? (
-    <View style={[s.card, { marginBottom: 10, paddingVertical: 10 }]}>
-      <View style={s.row}>
-        <TextInput value={name} onChangeText={setName} maxLength={24} placeholder="New category, e.g. Dessert" placeholderTextColor={C.dim} style={s.input} onSubmitEditing={addCat} accessibilityLabel="New meal category name" />
-        <Button label="Add" primary tone="food" onPress={addCat} />
-        <Button label="Cancel" onPress={() => setAdding(false)} />
-      </View>
-    </View>
-  ) : (
-    <Pressable onPress={() => setAdding(true)} accessibilityRole="button"
-      style={(st) => ({ borderWidth: 1, borderStyle: 'dashed', borderColor: hov(st) ? C.coral : C.line, borderRadius: 14, minHeight: 44, alignItems: 'center', justifyContent: 'center', marginBottom: 10 })}>
-      <Text style={{ color: C.dim, fontSize: 15, fontWeight: '600' }}>+ New category</Text>
-    </Pressable>
-  );
   return (
     <View>
       {groups.map((g) => {
         const on = open === g.key;
-        const custom = meals.some((m) => m.value === g.key) && !g.items.length && !on;
         const total = g.items.reduce((a, e) => a + e.kcal, 0);
         return (
           <View key={g.key}>
-            {g.key === 'exercise' && newCat}
             <View style={{ backgroundColor: C.panel, borderColor: C.line, borderWidth: 1, borderRadius: 14, padding: 12, marginBottom: 10 }}>
               <View style={[s.row, { justifyContent: 'space-between' }]}>
                 <Text style={{ fontFamily: F.digits, fontSize: 17, color: C.ink }}>{g.title}</Text>
@@ -97,11 +73,6 @@ function DayLogCards({ day }: { day: string }) {
               </View>
               {on && (g.key === 'exercise' ? <View style={{ marginTop: 8 }}><ExerciseSearch day={day} /></View> : <View style={{ marginTop: 8 }}><FoodSearch meal={g.key as Meal} day={day} /></View>)}
               {g.items.map((e) => <EntryRow key={e.id} day={day} entry={e} />)}
-              {custom && (
-                <Pressable onPress={() => removeMeal(g.key)} accessibilityRole="button" style={{ minHeight: 36, justifyContent: 'center' }}>
-                  <Text style={s.dim}>Remove this category</Text>
-                </Pressable>
-              )}
             </View>
           </View>
         );

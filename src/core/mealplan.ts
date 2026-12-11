@@ -2,12 +2,13 @@
  * The meal plan: a time and a calorie size for breakfast, lunch, snack and dinner. The Next meal
  * clock counts down to each one: a meal's calories build up between the meal before it and its own
  * time (the first meal builds overnight from last night's final meal). Eating adds calories back,
- * logged exercise counts as earned right away.
+ * logged exercise counts as earned right away and is shared out over the meals still ahead.
+ * Your own meals (e.g. "Dessert") can join the plan with their own time and size.
  */
-import { dailyBurn, dayStart, eaten, exercised, mealTotals, type DayLog, type Profile } from './clock.ts';
+import { dailyBurn, dayStart, eaten, exercised, mealTotals, type DayLog, type MealDef, type Profile } from './clock.ts';
 
-export type PlanMeal = 'breakfast' | 'lunch' | 'snack' | 'dinner';
-export type MealSlot = { at: number; kcal: number }; // at = minutes after midnight
+export type PlanMeal = string; // breakfast, lunch, snack, dinner, or one of your own meals
+export type MealSlot = { at: number; kcal: number; label?: string }; // at = minutes after midnight
 export type MealPlan = Record<PlanMeal, MealSlot>;
 
 export const PLAN_MEALS: { key: PlanMeal; label: string }[] = [
@@ -23,11 +24,35 @@ export const DEFAULT_PLAN: MealPlan = {
   dinner: { at: 1110, kcal: 650 },
 };
 
-/** The saved plan with defaults filled in. */
-export function mealPlanOf(p: { mealPlan?: Partial<MealPlan> | null } | null | undefined): MealPlan {
+/** A new meal of your own starts at 9 PM with 150 kcal until you set it. */
+export const NEW_MEAL_SLOT: MealSlot = { at: 1260, kcal: 150 };
+
+/** The saved plan with defaults filled in, plus your own meals (`custom`) with their labels. */
+export function mealPlanOf(p: { mealPlan?: Partial<MealPlan> | null } | null | undefined, custom: MealDef[] = []): MealPlan {
   const out = {} as MealPlan;
-  for (const { key } of PLAN_MEALS) out[key] = { ...DEFAULT_PLAN[key], ...(p?.mealPlan?.[key] ?? {}) };
+  for (const { key, label } of PLAN_MEALS) out[key] = { ...DEFAULT_PLAN[key], ...(p?.mealPlan?.[key] ?? {}), label };
+  for (const m of custom) if (!out[m.value]) out[m.value] = { ...NEW_MEAL_SLOT, ...(p?.mealPlan?.[m.value] ?? {}), label: m.label };
   return out;
+}
+
+/** The plan as a list in time order. */
+export function planList(plan: MealPlan): { key: PlanMeal; label: string; at: number; kcal: number }[] {
+  return Object.entries(plan)
+    .map(([key, m]) => ({ key, label: m.label ?? PLAN_MEALS.find((x) => x.key === key)?.label ?? key, at: m.at, kcal: m.kcal }))
+    .sort((a, b) => a.at - b.at);
+}
+
+/** The food pills: the plan's meals (skipped ones left out unless something is logged there), in time order. */
+export function mealPills(plan: MealPlan, logged: Record<string, number> = {}) {
+  return planList(plan).filter((m) => m.kcal > 0 || (logged[m.key] ?? 0) > 0);
+}
+
+/** The meal to log to at a time: the latest planned meal whose time is within the next hour, else the first. */
+export function planMealAt(plan: MealPlan, now: Date): PlanMeal {
+  const list = mealPills(plan);
+  if (!list.length) return 'snack';
+  const min = now.getHours() * 60 + now.getMinutes() + 60;
+  return [...list].reverse().find((m) => m.at <= min)?.key ?? list[0].key;
 }
 
 /** Today's clock time T (minutes after midnight) as epoch ms, inside the app day that contains `now`. */
@@ -38,7 +63,7 @@ export function atMinute(p: Pick<Profile, 'dayStartHour'>, now: Date, T: number)
   return a.getTime();
 }
 
-export type PlannedMeal = { key: PlanMeal; label: string; at: number; kcal: number; planned: number; t: number; logged: number; closed: boolean };
+export type PlannedMeal = { key: PlanMeal; label: string; at: number; kcal: number; planned: number; t: number; logged: number; closed: boolean; boost?: number };
 
 /**
  * Closing a meal settles it at what was logged for it. The difference from its size moves to the
@@ -63,17 +88,34 @@ export function settleClosed(meals: PlannedMeal[]): PlannedMeal[] {
   return out;
 }
 
+/** Whether a meal is still ahead: nothing logged, not closed, and not more than 90 minutes past its time. */
+export const isOpen = (m: PlannedMeal, t: number) => !m.logged && !m.closed && m.kcal > 0 && t < m.t + 90 * 60_000;
+
+/**
+ * Workouts add to the meals still ahead, in proportion to their sizes (`boost`), so the rest of the
+ * day grows to match. With no meal ahead, the calories stay as left over for the day.
+ */
+export function shareWorkouts(meals: PlannedMeal[], moved: number, t: number): PlannedMeal[] {
+  const ahead = meals.filter((m) => isOpen(m, t));
+  const base = ahead.reduce((a, m) => a + m.kcal, 0);
+  if (!(moved > 0) || !ahead.length) return meals;
+  return meals.map((m) => {
+    if (!ahead.includes(m)) return m;
+    const boost = base > 0 ? (moved * m.kcal) / base : moved / ahead.length;
+    return { ...m, kcal: m.kcal + boost, boost };
+  });
+}
+
 /** The keys of today's closed meals. */
 export const closedOn = (p: Pick<Profile, 'closedMeals'>, day: string): string[] => (p.closedMeals?.day === day ? p.closedMeals.keys : []);
 
 /** The plan's meals in time order (0-calorie meals skipped), with today's times and what's logged. */
 export function plannedMeals(plan: MealPlan, p: Profile, d: DayLog | undefined, now: Date, closed: string[] = []) {
   const logged = mealTotals(d);
-  const meals = settleClosed(
-    PLAN_MEALS.map(({ key, label }) => ({ key, label, ...plan[key], planned: plan[key].kcal, t: atMinute(p, now, plan[key].at), logged: logged[key] ?? 0, closed: closed.includes(key) }))
-      .filter((m) => m.kcal > 0)
-      .sort((a, b) => a.at - b.at),
-  );
+  const meals = shareWorkouts(settleClosed(
+    planList(plan).map(({ key, label, at, kcal }) => ({ key, label, at, kcal, planned: kcal, t: atMinute(p, now, at), logged: logged[key] ?? 0, closed: closed.includes(key) }))
+      .filter((m) => m.kcal > 0),
+  ), exercised(d), now.getTime());
   const total = meals.reduce((a, m) => a + m.kcal, 0);
   // The first meal starts building from last night's final meal
   const start = meals.length ? Math.min(meals[meals.length - 1].t - 86_400_000, meals[0].t - 3_600_000) : 0;
@@ -105,15 +147,16 @@ export function nextMeal(plan: MealPlan, p: Profile, d: DayLog | undefined, now:
     }
     return c;
   };
-  const open = (m: PlannedMeal) => !m.logged && !m.closed && m.kcal > 0 && t < m.t + 90 * 60_000;
+  const open = (m: PlannedMeal) => isOpen(m, t);
   const next = meals.find(open) ?? null;
   // what closing earlier meals moved onto the meals after the next one is held back for them
-  const reserved = next ? meals.filter((m) => !m.closed && m.t > next.t).reduce((a, m) => a + m.kcal - m.planned, 0) : 0;
+  // (workout calories are not: they can bring the next meal forward)
+  const reserved = next ? meals.filter((m) => !m.closed && m.t > next.t).reduce((a, m) => a + m.kcal - m.planned - (m.boost ?? 0), 0) : 0;
   const avail = earnedAt(t) - ate + moved - reserved;
   // Ready as soon as the planned size is affordable; calories moved onto it by closing earlier
   // meals keep building until its time (`full`). A meal made smaller by closing is ready at its new size.
   const full = next ? Math.max(0, Math.min(next.kcal, left)) : 0;
-  const want = next ? Math.min(full, next.planned) : 0;
+  const want = next ? Math.min(full, next.planned + (next.boost ?? 0)) : 0;
   let ready: number | null = null;
   if (next && avail < want && meals.length) {
     for (let x = t; x <= meals[meals.length - 1].t; x += 60_000) {
@@ -124,5 +167,6 @@ export function nextMeal(plan: MealPlan, p: Profile, d: DayLog | undefined, now:
     }
   }
   const after = next ? meals.filter((m) => open(m) && m.t > next.t)[0] ?? null : null;
-  return { meals, next, after, left, avail, want, full, value: want - avail, ready, moved };
+  const boosted = meals.filter((m) => (m.boost ?? 0) >= 1);
+  return { meals, next, after, left, avail, want, full, value: want - avail, ready, moved, boosted };
 }

@@ -1,10 +1,10 @@
-import { router } from 'expo-router';
-import { createElement, useState } from 'react';
+import { router, useLocalSearchParams } from 'expo-router';
+import { createElement, useEffect, useState } from 'react';
 import { Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { addDays, checkProfile, checkStats, dailyBurn, formulaBurn, formulaParts, KCAL_PER_LB, parseKey, todayKey, latestWeight, type BurnMode, type Profile, type Sex } from '@/core/clock';
-import { mealPlanOf, PLAN_MEALS, type MealSlot, type PlanMeal } from '@/core/mealplan';
+import { mealPlanOf, NEW_MEAL_SLOT, planList, type MealSlot, type PlanMeal } from '@/core/mealplan';
 import { checkGoal, checkPhase, daysInclusive, impliedGoalDate, phaseKind, planTargets, type Phase, type PhaseKind, type Plan } from '@/core/plan';
 import { useStore } from '@/data/store';
 import { supabase } from '@/lib/supabase';
@@ -444,36 +444,65 @@ function KcalField({ label, value, onChange }: { label: string; value: number; o
 
 /** Your meals: one plan, a time and a size for each meal. The Next meal clock counts down to each one. */
 function MealsSection() {
-  const { profile: p, rawProfile, days, setPrefs } = useStore();
+  const { profile: p, rawProfile, days, setPrefs, meals, addMeal, removeMeal } = useStore();
+  const [name, setName] = useState('');
   if (!p || !rawProfile) return null;
   const todayK = todayKey(p);
   const pt = planTargets(p, days, todayK, new Date()).profileOn(todayK);
-  const plan = mealPlanOf(rawProfile);
+  const plan = mealPlanOf(rawProfile, meals);
+  const list = planList(plan);
   const burnNow = dailyBurn(pt);
   const target = burnNow - pt.deficitTarget;
-  const total = PLAN_MEALS.reduce((a, m) => a + plan[m.key].kcal, 0);
+  const total = list.reduce((a, m) => a + m.kcal, 0);
   const gap = total - target;
   const save = (key: PlanMeal, patch: Partial<MealSlot>) => setPrefs({ mealPlan: { ...plan, [key]: { ...plan[key], ...patch } } });
+  const own = (key: string) => meals.some((m) => m.value === key);
+  const add = () => {
+    const id = addMeal(name.trim());
+    if (!id) return;
+    setName('');
+    if (!rawProfile.mealPlan?.[id]) setPrefs({ mealPlan: { ...plan, [id]: { ...NEW_MEAL_SLOT, label: name.trim() } } });
+  };
+  const drop = (key: string) => {
+    const { [key]: _gone, ...rest } = plan;
+    removeMeal(key);
+    setPrefs({ mealPlan: rest });
+  };
   const fit = () => {
     if (!(total > 0) || !(target > 0)) return;
     const next = { ...plan };
-    for (const { key } of PLAN_MEALS) next[key] = { ...plan[key], kcal: Math.round((plan[key].kcal * target) / total / 10) * 10 };
+    for (const { key } of list) next[key] = { ...plan[key], kcal: Math.round((plan[key].kcal * target) / total / 10) * 10 };
     setPrefs({ mealPlan: next });
   };
   return (
     <>
       <Text style={[s.dim, { marginBottom: 8 }]}>
-        When you eat and how much. Your daily target is {fmt(target)} (burn {fmt(burnNow)} {pt.deficitTarget >= 0 ? `− ${fmt(pt.deficitTarget)} deficit` : `+ ${fmt(-pt.deficitTarget)} surplus`}); workouts you log add to it. Set a meal to 0 to skip it. The Next meal clock counts down to each one.
+        When you eat and how much. Your daily target is {fmt(target)} (burn {fmt(burnNow)} {pt.deficitTarget >= 0 ? `− ${fmt(pt.deficitTarget)} deficit` : `+ ${fmt(-pt.deficitTarget)} surplus`}); workouts you log add to it. Set a meal to 0 to skip it. These meals are your food pills on the Clock, in time order, and the Next meal clock counts down to each one.
       </Text>
       <View style={s.card}>
-        {PLAN_MEALS.map(({ key, label }) => (
-          <View key={key} style={[s.row, { gap: 10, paddingVertical: 6, borderBottomWidth: 1, borderBottomColor: C.line }]}>
-            <Text style={[s.body, { flex: 1, fontWeight: '600' }]}>{label}</Text>
+        <View style={[s.row, { gap: 8, paddingBottom: 4 }]}>
+          <Text style={[s.dim, { flex: 1, fontSize: 12 }]}>Meal</Text>
+          <Text style={[s.dim, { fontSize: 12, width: Platform.OS === 'web' ? 130 : 100 }]}>Time</Text>
+          <Text style={[s.dim, { fontSize: 12, width: 80, textAlign: 'right' }]}>kcal</Text>
+          <View style={{ width: 22 }} />
+        </View>
+        {list.map(({ key, label }) => (
+          <View key={key} style={[s.row, { gap: 8, paddingVertical: 6, borderBottomWidth: 1, borderBottomColor: C.line }]}>
+            <Text style={[s.body, { flex: 1, fontWeight: '600' }]} numberOfLines={1}>{label}</Text>
             <TimeField label={`${label} time`} value={plan[key].at} onChange={(at) => save(key, { at })} />
             <KcalField label={`${label} calories`} value={plan[key].kcal} onChange={(kcal) => save(key, { kcal })} />
-            <Text style={[s.dim, { width: 30 }]}>kcal</Text>
+            {own(key) ? (
+              <Pressable onPress={() => drop(key)} accessibilityRole="button" accessibilityLabel={`Remove ${label}`} hitSlop={6} style={{ width: 22, height: 36, alignItems: 'center', justifyContent: 'center' }}>
+                <Text style={{ color: C.dim, fontSize: 18 }}>×</Text>
+              </Pressable>
+            ) : <View style={{ width: 22 }} />}
           </View>
         ))}
+        <View style={[s.row, { marginTop: 10 }]}>
+          <TextInput value={name} onChangeText={setName} maxLength={24} placeholder="Add a meal, e.g. Dessert" placeholderTextColor={C.dim}
+            style={s.input} onSubmitEditing={add} accessibilityLabel="New meal name" />
+          <Button label="Add" onPress={add} disabled={!name.trim()} />
+        </View>
         {Math.abs(gap) < 25 ? (
           <Text style={[s.dim, { marginTop: 10, color: C.glow }]}>Adds up to {fmt(total)}, matching your daily target of {fmt(target)}.</Text>
         ) : (
@@ -504,6 +533,10 @@ export default function SettingsScreen() {
   const store = useStore();
   const p = store.profile;
   const [page, setPage] = useState<Page | null>(null);
+  const params = useLocalSearchParams<{ page?: string; t?: string }>();
+  useEffect(() => {
+    if (params.page === 'config') setPage('config');
+  }, [params.page, params.t]);
 
   const appearance = (
     <View style={[s.row, { justifyContent: 'space-between' }]}>
