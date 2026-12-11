@@ -33,13 +33,16 @@ test('closing the last meal only settles it', () => {
   assert.deepEqual(sizes(settleClosed(plan({ dinner: 500 }))), [400, 550, 200, 500]);
 });
 
-test('after closing breakfast under plan, lunch is ready at its planned time with its bigger size', async () => {
+test('after closing breakfast under plan, lunch is ready early at its planned size and grows by its time', async () => {
   const { nextMeal, DEFAULT_PLAN } = await import('../src/core/mealplan.ts');
   const p = { weightLb: 200, goalLb: 180, heightIn: 70, age: 35, sex: 'm' as const, activity: 1.375, deficitTarget: 0, burnOverride: 1800, dayStartHour: 0 };
   const at8 = new Date(2026, 11, 11, 8, 0).getTime();
   const d = { entries: [{ id: 'b', kind: 'food' as const, kcal: 250, label: 'Toast', at: at8, meal: 'breakfast' }] };
   const e = nextMeal(DEFAULT_PLAN, p, d, new Date(2026, 11, 11, 11, 0), ['breakfast']);
   assert.equal(e.next?.key, 'lunch');
-  assert.equal(Math.round(e.want), 609);
-  assert.equal(new Date(e.ready!).getHours() * 60 + new Date(e.ready!).getMinutes(), 750);
+  // the planned 550 is affordable before 12:30 (the leftover makes it come sooner), and it grows to 609 by 12:30
+  assert.equal(Math.round(e.want), 550);
+  assert.equal(Math.round(e.full), 609);
+  const readyMin = new Date(e.ready!).getHours() * 60 + new Date(e.ready!).getMinutes();
+  assert.ok(readyMin > 480 && readyMin < 750, `ready at ${readyMin}`);
 });
