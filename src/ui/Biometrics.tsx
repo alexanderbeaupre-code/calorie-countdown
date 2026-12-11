@@ -44,7 +44,7 @@ export function Biometrics({ day, today, compact }: { day: string; today: DayLog
     setV2('');
   };
 
-  const readings = [...(today?.bio ?? [])].sort((a, b) => b.at - a.at);
+  const readings = [...(today?.bio ?? [])].sort((a, b) => a.at - b.at);
   const choose = (k: BioDef['kind']) => { setKind(k); setOpen(true); setNote(''); setV(''); setV2(''); setQ(''); };
   const results = q.trim() ? searchBiometrics(q.trim()) : [];
   // favorite pills: weight, body fat and sleep, plus any you add
@@ -111,7 +111,7 @@ export function Biometrics({ day, today, compact }: { day: string; today: DayLog
 /** The day's weigh-in and readings, each with a remove button. */
 export function BioRows({ day, log }: { day: string; log: DayLog | undefined }) {
   const { removeReading, removeWeight, editWeight, editReading } = useStore();
-  const readings = [...(log?.bio ?? [])].sort((a, b) => b.at - a.at);
+  const readings = [...(log?.bio ?? [])].sort((a, b) => a.at - b.at);
   if (!log?.weightLb && !readings.length) return null;
   return (
     <View style={{ backgroundColor: C.bg, borderRadius: 12, overflow: 'hidden', marginTop: 8 }}>
