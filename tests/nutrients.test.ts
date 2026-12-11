@@ -63,3 +63,14 @@ test('custom meal categories get unique ids and fall back to a readable label', 
   assert.equal(mealLabel('dessert', custom), 'Dessert');
   assert.equal(mealLabel('brunch'), 'Brunch');
 });
+
+test('history remembers the amount you logged last, and keeps it when a food is logged without one', () => {
+  const moz = { key: 'usda-1', name: 'Mozzarella', detail: 'Cheese', kcal100g: 300, portions: [{ label: '1 slice', grams: 28 }, { label: '100 g', grams: 100 }], source: 'usda' as const };
+  let h = recordUse([], { ...moz, last: { portion: '1 slice', qty: 1, grams: 17 } }, 1);
+  assert.deepEqual(h[0].last, { portion: '1 slice', qty: 1, grams: 17 });
+  h = recordUse(h, moz, 2);
+  assert.equal(h[0].last?.grams, 17);
+  h = recordUse(h, { ...h[0], last: { portion: '1 slice', qty: 2 } }, 3);
+  assert.deepEqual(h[0].last, { portion: '1 slice', qty: 2 });
+  assert.equal(h[0].count, 3);
+});

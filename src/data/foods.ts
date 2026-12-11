@@ -16,7 +16,9 @@ export type Food = {
 };
 
 /** A food the user has logged before (history), most-used first in search. */
-export type UsedFood = Food & { count: number; lastUsed: number };
+export type UsedFood = Food & { count: number; lastUsed: number; last?: LastAmount };
+/** The amount you logged last time: a portion and quantity, or grams. Opens the picker with it. */
+export type LastAmount = { portion: string; qty: number; grams?: number };
 
 export { customFood, matchUsed, recordUse } from '@/core/history';
 
