@@ -214,9 +214,9 @@ function MealView({ profile, days, todayK, now }: { profile: Profile; days: Days
         <Text style={[s.body, { fontWeight: '600', color }]}>
           {c.due ? `${n} time` : `${n} at ${clockTime(new Date(c.next.t))}`} · {fmt(c.size)} kcal
         </Text>
-        {c.boost > 0 && <Text style={{ color: C.glow, fontWeight: '700', fontSize: 15 }} accessibilityLabel={`plus ${c.boost} from exercise`}>+{fmt(c.boost)}</Text>}
       </View>
       <Bar frac={c.frac} color={color} />
+      {c.bonus > 0 && <Text style={{ color: C.glow, fontWeight: '700', fontSize: 15, textAlign: 'center' }}>Earned +{fmt(c.bonus)} <Text style={{ color: C.dim, fontWeight: '400' }}>· eat anytime</Text></Text>}
     </>
   );
 }
