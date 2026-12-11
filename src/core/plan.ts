@@ -167,17 +167,20 @@ export function impliedGoalDate(p: Profile, fromWeightLb: number, todayK: string
 }
 
 /** The deficit target in force on day `k` (negative = a surplus target). */
-export function targetOn(p: Profile, k: string, phaseTargets: Record<string, number> | null, days: Days = {}): number {
+export function targetOn(p: Profile, k: string, phaseTargets: Record<string, number> | null, days: Days = {}, todayK: string = k): number {
   const plan = activePlan(p, k);
   if (plan === 'maintain') return 0;
   if (plan === 'cut' || plan === 'bulk') return phaseTargets?.[k] ?? 0;
-  return goalDeficit(p, days, k);
+  // Goal mode has one daily deficit at a time: today's (latest weigh-in, days left). Past days are
+  // graded against it too, so the calendar matches the number shown in Settings.
+  return goalDeficit(p, days, todayK);
 }
 
 /** Targets for any day, computed once per render. */
 export function planTargets(p: Profile, days: Days, todayK: string, now: Date) {
   const phase = phaseProgress(p, days, todayK, now);
   const t = phase?.targets ?? null;
-  const on = (k: string) => targetOn(p, k, t, days);
+  const goal = goalDeficit(p, days, todayK); // computed once: the same for every day
+  const on = (k: string) => (activePlan(p, k) === 'goal' ? goal : targetOn(p, k, t, days, todayK));
   return { cut: phase, phase, targetOn: on, profileOn: (k: string) => ({ ...p, deficitTarget: on(k) }) };
 }

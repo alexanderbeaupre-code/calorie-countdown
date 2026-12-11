@@ -95,3 +95,12 @@ test('sync: unsent changes survive loading the account', async () => {
   assert.equal(m.days['2026-12-02'].weightLb, 160);
   assert.equal(mergePending(server, { days: {}, pending: { upsert: [], del: [], weights: [] } }), server); // nothing pending: server as is
 });
+
+test('goal mode grades past days against today’s daily deficit', () => {
+  // A 5'1" woman, 170 lb today, goal 155 by Apr 1; an older weigh-in of 172.6 must not raise past targets
+  const p: Profile = { weightLb: 170, goalLb: 155, heightIn: 61, age: 34, sex: 'f', activity: 1.2, deficitTarget: 465, burnOverride: null, plan: 'goal', goalDate: '2027-04-01' };
+  const days = { '2026-10-18': { entries: [], weightLb: 172.6 }, '2026-12-10': { entries: [], weightLb: 170 } };
+  const t = planTargets(p, days, '2026-12-10', new Date(2026, 11, 10, 21, 0));
+  assert.equal(t.targetOn('2026-12-10'), 465);
+  assert.equal(t.targetOn('2026-12-08'), 465); // not 536 from the October weigh-in
+});
