@@ -8,7 +8,7 @@ import {
   overallClock, parseKey, todayClock, todayKey, trendWeights, type DayLog, type Days, type Meal, type Profile,
 } from '@/core/clock';
 import { activePlan, planTargets, type PhaseProgress } from '@/core/plan';
-import { closedOn, mealPlanOf, nextMeal, planMealAt, waitingOn, type PlannedMeal } from '@/core/mealplan';
+import { mealClock, mealPlanOf, planMealAt } from '@/core/mealplan';
 import type { BurnModel } from '@/core/burn';
 import type { ClockMode } from '@/data/store';
 import { useStore } from '@/data/store';
@@ -93,10 +93,10 @@ function Clock({ profile: base, days, mode, burn }: { profile: Profile; days: Da
   const { meals: custom } = useStore();
   const sec = Math.floor(now.getTime() / 1000);
   const ready = useMemo(() => {
-    const e = nextMeal(mealPlanOf(profile, custom), profile, days[todayK], new Date(sec * 1000), closedOn(profile, todayK), waitingOn(profile, todayK));
-    return { key: e.next?.key ?? null, ready: !!e.next && !e.waiting && e.left > 0 && e.value <= 0, body: e.next ? `${e.next.label} is ready: eat about ${fmt(e.full)}.` : '' };
+    const c = mealClock(mealPlanOf(profile, custom), profile, days[todayK], new Date(sec * 1000));
+    return { key: c.next?.key ?? null, ready: !!c.next && c.due && c.left > 0, body: c.next ? `${c.next.label} time: ${fmt(c.size)} kcal.` : '' };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sec, days, custom, profile.mealPlan, profile.closedMeals, profile.waitMeal]);
+  }, [sec, days, custom, profile.mealPlan]);
   useReadyNotice(ready.key, ready.ready, ready.body);
 
   if (mode === 'meal') return <MealView profile={profile} days={days} todayK={todayK} now={now} />;
@@ -180,60 +180,11 @@ function Clock({ profile: base, days, mode, burn }: { profile: Profile; days: Da
   );
 }
 
-/** Next meal: calories until the next meal is earned, counting down live like the day clock. */
-/** Close a meal: what's left of it (or what went over) moves to the meals still ahead today. */
-function CloseMeal({ meals, profile, day, todayK, now }: { meals: PlannedMeal[]; profile: Profile; day: DayLog | undefined; todayK: string; now: Date }) {
-  const { rawProfile, setPrefs, meals: custom } = useStore();
-  const closed = rawProfile ? closedOn(rawProfile, todayK) : [];
-  const t = now.getTime();
-  // the latest meal whose time has come or that has food logged
-  const due = meals.filter((m) => !m.closed && (m.logged > 0 || t >= m.t));
-  const cand = due[due.length - 1] ?? null;
-  const last = [...meals].reverse().find((m) => m.closed) ?? null;
-  const setClosed = (keys: string[]) => setPrefs({ closedMeals: keys.length ? { day: todayK, keys } : null });
-  if (!cand && !last) return null;
-  let note = '';
-  if (cand) {
-    const diff = Math.round(cand.kcal - cand.logged);
-    const ahead = meals.filter((m) => !m.closed && m.t > cand.t).map((m) => m.label.toLowerCase());
-    const names = ahead.length > 1 ? `${ahead.slice(0, -1).join(', ')} and ${ahead[ahead.length - 1]}` : ahead[0];
-    note = !ahead.length
-      ? `Done with ${cand.label.toLowerCase()}? Closing it settles it at ${fmt(cand.logged)}.`
-      : Math.abs(diff) < 10
-        ? `Done with ${cand.label.toLowerCase()}? It’s right on plan, so ${names} stay the same.`
-        : diff > 0
-          ? `Done with ${cand.label.toLowerCase()}? The ${fmt(diff)} you didn’t eat moves to ${names}.`
-          : `Done with ${cand.label.toLowerCase()}? You went ${fmt(-diff)} over, so ${names} get smaller to match.`;
-    // what the next meal becomes once this one is closed
-    const pv = nextMeal(mealPlanOf(profile, custom), profile, day, now, [...closed, cand.key]);
-    if (pv.next && ahead.length && Math.abs(diff) >= 10) {
-      const soon = pv.value <= 0 ? 'ready now' : pv.ready ? `ready at ${clockTime(new Date(pv.ready))}` : '';
-      note += pv.full - pv.want >= 10
-        ? ` ${pv.next.label}: ${fmt(pv.want)} ${soon}, growing to about ${fmt(pv.full)} by ${clockTime(new Date(pv.next.t))}.`
-        : ` ${pv.next.label} becomes about ${fmt(pv.full)}${soon ? `, ${soon}` : ''}.`;
-    }
-  }
-  return (
-    <View style={{ marginTop: 14, gap: 8 }}>
-      {cand && (
-        <>
-          <Text style={[s.dim, { textAlign: 'center' }]}>{note}</Text>
-          <Button label={`Close ${cand.label.toLowerCase()}`} onPress={() => setClosed([...closed, cand.key])} style={{ alignSelf: 'center' }} />
-        </>
-      )}
-      {last && (
-        <Pressable onPress={() => setClosed(closed.filter((k) => k !== last.key))} accessibilityRole="button" style={{ alignSelf: 'center', minHeight: 36, justifyContent: 'center' }}>
-          <Text style={[s.dim, { color: C.teal }]}>{last.label} closed at {fmt(last.logged)} · Reopen</Text>
-        </Pressable>
-      )}
-    </View>
-  );
-}
-
+/** Next meal: calories still building until the next meal's set time, then its size (+ what workouts added). */
 function MealView({ profile, days, todayK, now }: { profile: Profile; days: Days; todayK: string; now: Date }) {
-  const { meals: custom, setPrefs } = useStore();
-  const e = nextMeal(mealPlanOf(profile, custom), profile, days[todayK], now, closedOn(profile, todayK), waitingOn(profile, todayK));
-  if (!e.meals.length) {
+  const { meals: custom } = useStore();
+  const c = mealClock(mealPlanOf(profile, custom), profile, days[todayK], now);
+  if (!c.meals.length) {
     return (
       <>
         <Text style={[s.dim, { textAlign: 'center' }]}>next meal</Text>
@@ -241,69 +192,30 @@ function MealView({ profile, days, todayK, now }: { profile: Profile; days: Days
       </>
     );
   }
-  if (e.left <= 0 || !e.next) {
+  if (!c.next || c.left <= 0) {
     return (
       <>
         <Text style={[s.dim, { textAlign: 'center' }]}>next meal</Text>
         <Digits value={0} color={C.dim} />
         <Text style={[s.body, { textAlign: 'center', fontWeight: '600' }]}>
-          {e.left <= 0 ? 'Today’s budget is used up. The Today clock shows where you’ll finish.' : `Planned meals done. ${fmt(e.left)} left today if you want more.`}
+          {c.left <= 0 ? 'Today’s budget is used up.' : `Meals done for today · ${fmt(c.left)} left`}
         </Text>
-        <CloseMeal meals={e.meals} profile={profile} day={days[todayK]} todayK={todayK} now={now} />
       </>
     );
   }
-  const n = e.next.label;
-  const isReady = !e.waiting && e.value <= 0;
-  const color = isReady ? C.glow : C.ink;
-  const grows = e.full - e.want >= 10;
-  const growTo = grows ? `, grows to ${fmt(e.full)} by ${clockTime(new Date(e.next.t))}` : '';
-  // compare the ready time with the meal's planned time, not with today's pace so far
-  const late = e.ready != null && e.ready > e.next.t + 60_000;
-  const early = e.ready != null && e.ready < e.next.t - 5 * 60_000;
-  const saved = e.meals.filter((m) => m.closed && m.logged < m.planned).map((m) => m.label.toLowerCase());
-  const savedAt = saved.length > 1 ? `${saved.slice(0, -1).join(', ')} and ${saved[saved.length - 1]}` : saved[0];
-  const why = late
-    ? e.avail <= -25 ? ` You’re ${fmt(-e.avail)} ahead of pace, so it’s later than planned.` : ' That’s later than planned.'
-    : early && savedAt ? ` Earlier than planned, thanks to what you saved at ${savedAt}.` : '';
-  const planned = clockTime(new Date(e.next.t));
-  const plannedNote = Math.abs(now.getTime() - e.next.t) > 5 * 60_000 ? ` (planned ${planned})` : '';
-  // workouts add to the meals still ahead: say how much went to this meal and to the rest of the day
-  const boost = Math.round(e.next.boost ?? 0);
-  const others = e.boosted.filter((m) => m.key !== e.next!.key);
-  const parts = [...(boost >= 1 ? [`${fmt(boost)} here`] : []), ...others.map((m) => `${fmt(m.boost ?? 0)} to ${m.label.toLowerCase()}`)];
-  const workout = e.moved > 0 && parts.length
-    ? ` Your workout added ${parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}` : parts[0]}.`
-    : '';
-  const text = e.waiting
-    ? `Waiting for ${n.toLowerCase()} at ${planned}: about ${fmt(e.full)} by then.${workout}`
-    : isReady
-    ? e.avail >= e.full
-      ? `${n} is ready${plannedNote}: eat about ${fmt(e.full)}${e.avail - e.full >= 25 ? `, plus ${fmt(e.avail - e.full)} banked` : ''}.${workout}`
-      : `${n} is ready${plannedNote}: ${fmt(e.avail)} now${growTo}.${workout}`
-    : e.ready
-      ? `${n} ready at ${clockTime(new Date(e.ready))}${e.ready < e.next.t - 5 * 60_000 || e.ready > e.next.t + 60_000 ? `, planned ${planned}` : ''} (${fmt(e.want)})${growTo}.${why}${workout}`
-      : `${n} won’t be fully earned today. You have ${fmt(Math.max(0, e.avail))} earned to eat now.`;
+  const n = c.next.label;
+  const color = c.due ? C.glow : C.ink;
   return (
     <>
       <Text style={[s.dim, { textAlign: 'center' }]}>calories until {n.toLowerCase()}</Text>
-      <Digits value={Math.max(0, e.value)} color={color} />
-      <Text style={[s.body, { textAlign: 'center', fontWeight: '600', color }]}>{text}</Text>
-      <View style={[s.row, { marginTop: 14 }]}>
-        <Stat value={fmt(e.full)} label={`${n.toLowerCase()} size`} />
-        <Stat value={isReady ? 'now' : e.ready ? clockTime(new Date(e.ready)) : '—'} label="ready at" />
-        <Stat value={e.after ? clockTime(new Date(e.after.t)) : 'last meal'} label={e.after ? `${e.after.label.toLowerCase()} next` : 'after this'} />
+      <Digits value={c.toGo} color={color} />
+      <View style={[s.row, { justifyContent: 'center', alignItems: 'baseline', gap: 6 }]}>
+        <Text style={[s.body, { fontWeight: '600', color }]}>
+          {c.due ? `${n} time` : `${n} at ${clockTime(new Date(c.next.t))}`} · {fmt(c.size)} kcal
+        </Text>
+        {c.boost > 0 && <Text style={{ color: C.glow, fontWeight: '700', fontSize: 15 }} accessibilityLabel={`plus ${c.boost} from exercise`}>+{fmt(c.boost)}</Text>}
       </View>
-      <Bar frac={e.waiting ? Math.max(0, 1 - e.value / Math.max(1, e.full)) : e.want > 0 ? Math.max(0, e.avail) / e.want : 1} color={color} />
-      {isReady && now.getTime() < e.next.t - 5 * 60_000 && (
-        <Button label={`Wait until ${planned}`} onPress={() => setPrefs({ waitMeal: { day: todayK, key: e.next!.key } })} style={{ alignSelf: 'center', marginTop: 14 }} />
-      )}
-      {e.waiting && (
-        <Pressable onPress={() => setPrefs({ waitMeal: null })} accessibilityRole="button" style={{ alignSelf: 'center', minHeight: 36, justifyContent: 'center', marginTop: 8 }}>
-          <Text style={[s.dim, { color: C.teal }]}>Eat now instead</Text>
-        </Pressable>
-      )}
-      <CloseMeal meals={e.meals} profile={profile} day={days[todayK]} todayK={todayK} now={now} />
+      <Bar frac={c.frac} color={color} />
     </>
   );
 }
@@ -383,7 +295,12 @@ export default function ClockScreen() {
   useThemeMode(); // re-render on light/dark switch
   const { profile, rawProfile, days, mode, setMode, meals, setDayStatus, burn, updateEntry } = useStore();
   const locked = useScrollLock();
-  const [meal, setMeal] = useState<Meal>(() => planMealAt(mealPlanOf(rawProfile, meals), new Date()));
+  // Eat opens on the next meal still to come (else the one closest to now)
+  const [meal, setMeal] = useState<Meal>(() => {
+    const plan = mealPlanOf(rawProfile, meals);
+    const p = rawProfile;
+    return (p && mealClock(plan, p, days[todayKey(p)], new Date()).next?.key) || planMealAt(plan, new Date());
+  });
   const todayK = todayKey(profile);
   const today = days[todayK];
 

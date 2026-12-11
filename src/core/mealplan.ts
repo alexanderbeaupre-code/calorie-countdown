@@ -176,3 +176,32 @@ export function nextMeal(plan: MealPlan, p: Profile, d: DayLog | undefined, now:
   }
   return { meals, next, after, left, avail, want, full, value: want - avail, ready, moved, boosted, waiting: false };
 }
+
+/**
+ * The Next meal clock, simplified: each meal happens at its set time. A meal closes on its own
+ * once food is logged in it (or 90 minutes after its time with nothing logged); what it came in
+ * under or over moves to the meals after it, and workouts add to the meals still ahead. The clock
+ * counts down the calories still building until the next meal's time, then shows its size.
+ */
+export function mealClock(plan: MealPlan, p: Profile, d: DayLog | undefined, now: Date) {
+  const t = now.getTime();
+  const logged = mealTotals(d);
+  const list = planList(plan).filter((m) => m.kcal > 0 || (logged[m.key] ?? 0) > 0);
+  const base = list.map(({ key, label, at, kcal }) => {
+    const mt = atMinute(p, now, at);
+    const lg = logged[key] ?? 0;
+    return { key, label, at, kcal, planned: kcal, t: mt, logged: lg, closed: lg > 0 || t >= mt + 90 * 60_000 };
+  });
+  const moved = exercised(d);
+  const meals = shareWorkouts(settleClosed(base), moved, t);
+  const left = dailyEatTarget(p) + moved - eaten(d);
+  const next = meals.find((m) => !m.closed) ?? null;
+  const i = next ? meals.indexOf(next) : -1;
+  // calories build evenly from the previous meal's time (last night's final meal for the first)
+  const from = i > 0 ? meals[i - 1].t : next ? Math.min(meals[meals.length - 1].t - 86_400_000, next.t - 3_600_000) : t;
+  const span = next ? Math.max(1, next.t - from) : 1;
+  const frac = next ? Math.min(1, Math.max(0, (t - from) / span)) : 1;
+  const size = next ? Math.max(0, Math.min(next.kcal, left)) : 0;
+  const toGo = next ? size * (1 - frac) : 0;
+  return { meals, next, size, boost: Math.round(next?.boost ?? 0), toGo, frac, due: !!next && t >= next.t, left };
+}
