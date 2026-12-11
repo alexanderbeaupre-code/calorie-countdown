@@ -192,8 +192,9 @@ export function nextMeal(plan: MealPlan, p: Profile, d: DayLog | undefined, now:
 /**
  * The Next meal clock, simplified: each meal happens at its set time. A meal closes on its own
  * once food is logged in it (or 90 minutes after its time with nothing logged); what it came in
- * under or over moves to the meals after it, and workouts add to the meals still ahead. The clock
- * counts down the calories still building until the next meal's time, then shows its size.
+ * under or over moves to the meals after it. Workouts are separate bonus calories (`bonus`), earned at once
+ * and eaten whenever; a meal that runs over spends bonus first. The clock counts down the calories still
+ * building until the next meal's time, then shows its size.
  */
 export function mealClock(plan: MealPlan, p: Profile, d: DayLog | undefined, now: Date) {
   const t = now.getTime();
@@ -204,8 +205,17 @@ export function mealClock(plan: MealPlan, p: Profile, d: DayLog | undefined, now
     const lg = logged[key] ?? 0;
     return { key, label, at, kcal, planned: kcal, t: mt, logged: lg, closed: lg > 0 || t >= mt + 90 * 60_000 };
   });
+  // Workouts are bonus calories, earned the moment they're logged: they never change a meal's size.
+  // A meal eaten past its size spends bonus first; only what's beyond the bonus comes out of later meals.
   const moved = exercised(d);
-  const meals = shareWorkouts(settleClosed(base), moved, t);
+  let bonus = moved;
+  for (const m of base) {
+    if (!m.closed || m.logged <= m.kcal || bonus <= 0) continue;
+    const take = Math.min(bonus, m.logged - m.kcal);
+    bonus -= take;
+    m.kcal += take;
+  }
+  const meals = settleClosed(base);
   const left = dailyEatTarget(p) + moved - eaten(d);
   const next = meals.find((m) => !m.closed) ?? null;
   const i = next ? meals.indexOf(next) : -1;
@@ -217,5 +227,5 @@ export function mealClock(plan: MealPlan, p: Profile, d: DayLog | undefined, now
   const frac = next ? Math.min(1, Math.max(0, (t - from) / span)) : 1;
   const size = next ? Math.max(0, Math.min(next.kcal, left)) : 0;
   const toGo = next ? size * (1 - frac) : 0;
-  return { meals, next, size, boost: Math.round(next?.boost ?? 0), toGo, frac, due: !!next && t >= next.t, left };
+  return { meals, next, size, bonus: Math.max(0, Math.round(Math.min(bonus, left))), toGo, frac, due: !!next && t >= next.t, left };
 }

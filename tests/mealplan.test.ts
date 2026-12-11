@@ -108,9 +108,9 @@ test('simple clock: logging closes a meal, leftovers and workouts grow the next 
   ] };
   const c = mealClock(DEFAULT_PLAN, p, d, new Date(2026, 11, 11, 14, 0));
   assert.equal(c.next?.key, 'snack');
-  // breakfast's 100 leftover: 100 × 200/850 ≈ 24 to snack; the run: 170 × 224/(224+726) ≈ 40
-  assert.equal(Math.round(c.size), 264);
-  assert.equal(c.boost, 40);
+  // breakfast's 100 leftover: 100 × 200/850 ≈ 24 to snack; the run is bonus, eaten whenever
+  assert.equal(Math.round(c.size), 224);
+  assert.equal(c.bonus, 170);
   assert.equal(c.due, false);
   assert.ok(c.toGo > 0 && c.toGo < c.size);
   // at 3:30 it's snack time and nothing is left to build
@@ -135,4 +135,19 @@ test('reordering meals trades their time slots; a day order only applies to its 
   assert.equal(mealPlanOf(p, [], '2026-12-11').snack.at, DEFAULT_PLAN.lunch.at);
   assert.equal(mealPlanOf(p, [], '2026-12-12').snack.at, DEFAULT_PLAN.snack.at);
   assert.equal(mealPlanOf(p).snack.at, DEFAULT_PLAN.snack.at);
+});
+
+test('bonus: a meal that runs over spends workout calories first', async () => {
+  const { mealClock, DEFAULT_PLAN } = await import('../src/core/mealplan.ts');
+  const p = { weightLb: 200, goalLb: 180, heightIn: 70, age: 35, sex: 'm' as const, activity: 1.375, deficitTarget: 0, burnOverride: 1800, dayStartHour: 0 };
+  const at = (h: number) => new Date(2026, 11, 11, h, 0).getTime();
+  const d = { entries: [
+    { id: 'b', kind: 'food' as const, kcal: 400, label: 'Eggs', at: at(8), meal: 'breakfast' },
+    { id: 'r', kind: 'exercise' as const, kcal: 300, label: 'Run', at: at(9) },
+    { id: 'l', kind: 'food' as const, kcal: 750, label: 'Burger', at: at(12), meal: 'lunch' },
+  ] };
+  const c = mealClock(DEFAULT_PLAN, p, d, new Date(2026, 11, 11, 14, 0));
+  // lunch ran 200 over its 550: the run covers it, 100 bonus left, snack unchanged
+  assert.equal(c.bonus, 100);
+  assert.equal(Math.round(c.size), 200);
 });
