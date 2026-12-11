@@ -126,7 +126,7 @@ export default function CalendarScreen() {
   const current: Choice | 'logged' = hasWild ? 'wild' : logged ? 'logged' : (d?.status ?? 'maint');
   const choices: { v: Choice | 'logged'; label: string }[] = [
     ...(logged && !hasWild ? [{ v: 'logged' as const, label: 'As logged' }] : []),
-    { v: 'maint', label: 'Maintenance' }, { v: 'fast', label: 'Fasted' }, { v: 'skip', label: 'Don’t count' },
+    { v: 'skip', label: 'Don’t count' }, { v: 'maint', label: 'Maintenance' }, { v: 'fast', label: 'Fasted' },
     ...(rawProfile?.wentWild !== false ? [{ v: 'wild' as const, label: 'Went wild' }] : []),
   ];
   const dayName = parseKey(sel).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
@@ -163,7 +163,7 @@ export default function CalendarScreen() {
             <Pressable key={c.v} disabled={c.v === 'logged' || (on && c.v !== 'wild')} onPress={() => { if (c.v !== 'logged') setPending(c.v); }}
               accessibilityRole="radio" accessibilityState={{ selected: on }}
               style={(st) => ({ paddingHorizontal: 12, minHeight: 38, justifyContent: 'center', borderRadius: 10, borderWidth: 1,
-                borderColor: on ? C.ink : hov(st) ? C.dim : C.line,
+                borderColor: on ? C.ink : hov(st) ? (c.v === 'fast' ? C.glow : c.v === 'wild' ? C.coral : C.dim) : C.line,
                 backgroundColor: on ? C.line : 'transparent' })}>
               <Text style={{ color: C.ink, fontSize: 14, fontWeight: '600' }}>{c.label}</Text>
             </Pressable>
