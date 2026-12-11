@@ -4,7 +4,7 @@ import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import {
-  addDays, dailyBurn, dayGrade, dayStart, endOfDayLogged, hasFood, kitchen, mealForTime, mealLabel, mealTotals, netVsBurn,
+  addDays, dailyBurn, dayGrade, dayStart, eaten, endOfDayLogged, exercised, hasFood, kitchen, mealForTime, mealLabel, mealTotals, netVsBurn,
   overallClock, parseKey, todayClock, todayKey, trendWeights, type DayLog, type Days, type Meal, type Profile,
 } from '@/core/clock';
 import { activePlan, planTargets, type PhaseProgress } from '@/core/plan';
@@ -406,7 +406,10 @@ export default function ClockScreen() {
 
         <View style={[s.row, { alignItems: 'baseline', marginTop: 24, marginBottom: 10 }]}>
           <Text style={[s.h2, { color: C.coral, marginTop: 0, marginBottom: 0 }]}>Eat</Text>
-          <Text style={s.dim}>adds to the clock</Text>
+          <Text style={[s.dim, { flex: 1 }]}>adds to the clock</Text>
+          <Text style={{ fontFamily: F.digits, fontSize: 19, color: C.coral, fontVariant: ['tabular-nums'] }} accessibilityLabel={`${fmt(eaten(today))} calories eaten today`}>
+            {eaten(today) ? `+${fmt(eaten(today))}` : '0'}
+          </Text>
         </View>
         {!hasFood(today) && (
           <Pressable
@@ -427,7 +430,10 @@ export default function ClockScreen() {
 
         <View style={[s.row, { alignItems: 'baseline', marginTop: 24, marginBottom: 10 }]}>
           <Text style={[s.h2, { color: C.glow, marginTop: 0, marginBottom: 0 }]}>Move</Text>
-          <Text style={s.dim}>burns it down</Text>
+          <Text style={[s.dim, { flex: 1 }]}>burns it down</Text>
+          <Text style={{ fontFamily: F.digits, fontSize: 19, color: C.glow, fontVariant: ['tabular-nums'] }} accessibilityLabel={`${fmt(exercised(today))} calories of exercise today`}>
+            {exercised(today) ? `−${fmt(exercised(today))}` : '0'}
+          </Text>
         </View>
         <CustomRow placeholder="Workout (optional)" color={C.glow} buttonLabel="Log" onSubmit={(k, l) => addEntry('exercise', k, l || 'Workout')} />
         {workoutFavs.length > 0 && (
