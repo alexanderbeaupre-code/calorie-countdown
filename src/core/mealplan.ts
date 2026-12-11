@@ -28,10 +28,22 @@ export const DEFAULT_PLAN: MealPlan = {
 export const NEW_MEAL_SLOT: MealSlot = { at: 1260, kcal: 150 };
 
 /** The saved plan with defaults filled in, plus your own meals (`custom`) with their labels. */
-export function mealPlanOf(p: { mealPlan?: Partial<MealPlan> | null } | null | undefined, custom: MealDef[] = []): MealPlan {
+export function mealPlanOf(p: { mealPlan?: Partial<MealPlan> | null; dayOrder?: { day: string; keys: string[] } | null } | null | undefined, custom: MealDef[] = [], day?: string): MealPlan {
   const out = {} as MealPlan;
   for (const { key, label } of PLAN_MEALS) out[key] = { ...DEFAULT_PLAN[key], ...(p?.mealPlan?.[key] ?? {}), label };
   for (const m of custom) if (!out[m.value]) out[m.value] = { ...NEW_MEAL_SLOT, ...(p?.mealPlan?.[m.value] ?? {}), label: m.label };
+  return day && p?.dayOrder?.day === day ? reorderTimes(out, p.dayOrder.keys) : out;
+}
+
+/**
+ * Put meals in a new order by trading their time slots: the meals named in `order` take those meals' own
+ * times, earliest first, in that order. Sizes stay with each meal; meals not named keep their times.
+ */
+export function reorderTimes(plan: MealPlan, order: string[]): MealPlan {
+  const keys = order.filter((k, i) => plan[k] && order.indexOf(k) === i);
+  const times = keys.map((k) => plan[k].at).sort((a, b) => a - b);
+  const out = { ...plan };
+  keys.forEach((k, i) => { out[k] = { ...plan[k], at: times[i] }; });
   return out;
 }
 
