@@ -8,6 +8,7 @@ import { allMeals, mealLabel, mealOf, type Entry, type Meal } from '@/core/clock
 import { useStore } from '@/data/store';
 
 import { Button } from './Button';
+import { Grip, useDrag } from './DragSort';
 import { C, fmt, hov, s } from './theme';
 
 function Action({ label, color, onPress, light }: { label: string; color: string; onPress: () => void; light?: boolean }) {
@@ -107,8 +108,10 @@ const MOUSE = Platform.OS === 'web' && typeof window !== 'undefined' && !!window
  * A logged item. Swiping left reveals the actions. This is a plain horizontal scroll that snaps
  * open or closed, so the browser (or OS) decides the direction: vertical drags always scroll the page.
  */
-export function EntryRow({ day, entry }: { day: string; entry: Entry }) {
+export function EntryRow({ day, entry, card }: { day: string; entry: Entry; card?: string }) {
   const { removeEntry, toggleFavorite, isFavorite } = useStore();
+  const dz = useDrag();
+  const lifted = dz?.drag?.id === entry.id;
   const ref = useRef<ScrollViewInstance>(null);
   const [width, setWidth] = useState(0);
   const [recipeOpen, setRecipeOpen] = useState(false);
@@ -129,7 +132,8 @@ export function EntryRow({ day, entry }: { day: string; entry: Entry }) {
   const snapItem = (align: 'start' | 'end') => (Platform.OS === 'web' ? { scrollSnapAlign: align } : {}) as object;
 
   return (
-    <View onLayout={(e) => setWidth(e.nativeEvent.layout.width)}>
+    <View ref={(r) => { if (dz && card) dz.row(entry.id, card, r as never); }} onLayout={(e) => setWidth(e.nativeEvent.layout.width)}
+      style={lifted ? { transform: [{ translateY: dz!.drag!.dy }], zIndex: 5, opacity: 0.9, shadowColor: '#000', shadowOpacity: 0.3, shadowRadius: 8 } : undefined}>
       <ScrollView
         ref={ref}
         horizontal
@@ -139,7 +143,8 @@ export function EntryRow({ day, entry }: { day: string; entry: Entry }) {
         snapToOffsets={[0, actionsW]}
         snapToEnd={false}
         style={snap}>
-        <View style={[s.row, snapItem('start'), { width: width || '100%', justifyContent: 'space-between', paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: C.line, backgroundColor: C.bg }]}>
+        <View style={[s.row, snapItem('start'), { width: width || '100%', justifyContent: 'space-between', paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: C.line, backgroundColor: lifted ? C.panel : C.bg }]}>
+          {dz && card && <Grip id={entry.id} label={entry.label || 'entry'} />}
           <View style={{ flex: 1 }}>
             <Text style={s.body} numberOfLines={2}>{fav ? '★ ' : ''}{entry.label || (food ? 'Food' : 'Workout')}</Text>
             <Text style={s.dim}>{new Date(entry.at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}</Text>
@@ -173,13 +178,14 @@ type GroupKey = 'food' | 'exercise' | 'all';
 /** Entries for one day, grouped. `show` limits to foods (by meal) or exercise. */
 export function LogList({ day, entries, show = 'all', meal, empty }: { day: string; entries: Entry[]; show?: GroupKey; meal?: Meal; empty?: string }) {
   const { meals } = useStore();
+  const dz = useDrag();
   const items = [...entries].sort((a, b) => b.at - a.at);
   if (meal) {
     const mine = items.filter((e) => e.kind === 'food' && mealOf(e) === meal);
     if (!mine.length) return empty ? <Text style={[s.dim, { marginTop: 10 }]}>{empty}</Text> : null;
     return (
-      <View style={{ marginTop: 8 }}>
-        {mine.map((e) => <EntryRow key={e.id} day={day} entry={e} />)}
+      <View ref={(r) => dz?.card(meal, r as never)} style={{ marginTop: 8 }}>
+        {mine.map((e) => <EntryRow key={e.id} day={day} entry={e} card={meal} />)}
       </View>
     );
   }
@@ -194,12 +200,12 @@ export function LogList({ day, entries, show = 'all', meal, empty }: { day: stri
   return (
     <View>
       {groups.map((g) => (
-        <View key={g.key} style={{ marginTop: 12 }}>
+        <View key={g.key} ref={(r) => dz?.card(g.key, r as never)} style={{ marginTop: 12 }}>
           <View style={[s.row, { justifyContent: 'space-between' }]}>
             <Text style={[s.dim, { fontWeight: '700', color: C.ink }]}>{g.title}</Text>
             <Text style={[s.dim, { fontVariant: ['tabular-nums'] }]}>{g.sign}{fmt(g.items.reduce((a, e) => a + e.kcal, 0))}</Text>
           </View>
-          {g.items.map((e) => <EntryRow key={e.id} day={day} entry={e} />)}
+          {g.items.map((e) => <EntryRow key={e.id} day={day} entry={e} card={g.key} />)}
         </View>
       ))}
     </View>

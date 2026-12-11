@@ -239,7 +239,7 @@ type Store = Omit<Saved, 'profile'> & {
   /** Change burn mode, manual burn, body fat or the meal plan (saved immediately). */
   setPrefs: (patch: Partial<Prefs>) => void;
   /** Change an entry's calories, label or meal. */
-  updateEntry: (day: string, id: string, patch: Partial<Pick<Entry, 'kcal' | 'label' | 'meal'>>) => void;
+  updateEntry: (day: string, id: string, patch: Partial<Pick<Entry, 'kcal' | 'label' | 'meal' | 'at'>>) => void;
   updateFavorite: (id: string, patch: Partial<Pick<Favorite, 'label' | 'kcal'>>) => void;
   renameRecipe: (id: string, name: string) => void;
   removeRecipeItem: (id: string, index: number) => void;

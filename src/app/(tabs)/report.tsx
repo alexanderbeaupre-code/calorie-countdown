@@ -15,6 +15,7 @@ import { Button, Segmented } from '@/ui/Button';
 import { BurnChart, NetChart, type NetBar } from '@/ui/Charts';
 import { DateField } from '@/ui/DateField';
 import { mealPills, mealPlanOf } from '@/core/mealplan';
+import { DragZone, dropEntry, useDrag } from '@/ui/DragSort';
 import { ExerciseSearch } from '@/ui/ExerciseSearch';
 import { BioRows, Biometrics } from '@/ui/Biometrics';
 import { NoteRows, Notes } from '@/ui/Notes';
@@ -45,6 +46,7 @@ const withBurn = (p: Profile, burn: BurnModel | null, k: string): Profile => (bu
 function DayLogCards({ day }: { day: string }) {
   const { days, meals, rawProfile } = useStore();
   const [open, setOpen] = useState<string | null>(null);
+  const dz = useDrag();
   const items = [...(days[day]?.entries ?? [])].sort((a, b) => b.at - a.at);
   // the meal plan's meals in time order (set in Settings, Your meals), plus any other meal with food that day
   const ids = mealPills(mealPlanOf(rawProfile, meals), mealTotals(days[day])).map((m) => m.key);
@@ -60,7 +62,7 @@ function DayLogCards({ day }: { day: string }) {
         const total = g.items.reduce((a, e) => a + e.kcal, 0);
         return (
           <View key={g.key}>
-            <View style={{ backgroundColor: C.panel, borderColor: C.line, borderWidth: 1, borderRadius: 14, padding: 12, marginBottom: 10 }}>
+            <View ref={(r) => dz?.card(g.key, r as never)} style={{ backgroundColor: C.panel, borderColor: dz?.drag?.over === g.key ? C.ink : C.line, borderWidth: 1, borderRadius: 14, padding: 12, marginBottom: 10 }}>
               <View style={[s.row, { justifyContent: 'space-between' }]}>
                 <Text style={{ fontFamily: F.digits, fontSize: 17, color: C.ink }}>{g.title}</Text>
                 <View style={[s.row, { gap: 10 }]}>
@@ -72,7 +74,7 @@ function DayLogCards({ day }: { day: string }) {
                 </View>
               </View>
               {on && (g.key === 'exercise' ? <View style={{ marginTop: 8 }}><ExerciseSearch day={day} /></View> : <View style={{ marginTop: 8 }}><FoodSearch meal={g.key as Meal} day={day} /></View>)}
-              {g.items.map((e) => <EntryRow key={e.id} day={day} entry={e} />)}
+              {g.items.map((e) => <EntryRow key={e.id} day={day} entry={e} card={g.key} />)}
             </View>
           </View>
         );
@@ -103,7 +105,7 @@ function SideCard({ title, color, open, toggle, form, rows }: { title: string; c
 }
 
 function DayReport({ day, setDay, todayK }: { day: string; setDay: (k: string) => void; todayK: string }) {
-  const { profile, days, burn } = useStore();
+  const { profile, days, burn, updateEntry } = useStore();
   if (!profile) return null;
   const log = days[day];
   const entries = log?.entries ?? [];
@@ -131,7 +133,7 @@ function DayReport({ day, setDay, todayK }: { day: string; setDay: (k: string) =
       <View style={[s.card, { flexDirection: 'row', justifyContent: 'space-around' }]}>
         {[
           { label: 'Eaten', value: `+${fmt(food)}`, color: C.coral },
-          { label: 'Burned (exercise)', value: `−${fmt(moved)}`, color: C.glow },
+          { label: 'Burned (exercise)', value: moved ? `−${fmt(moved)}` : '0', color: C.glow },
           { label: 'Net', value: fmt(food - moved), color: C.ink },
         ].map((x) => (
           <View key={x.label} style={{ alignItems: 'center' }}>
@@ -141,7 +143,9 @@ function DayReport({ day, setDay, todayK }: { day: string; setDay: (k: string) =
         ))}
       </View>
       <Text style={s.h2}>Log</Text>
-      <DayLogCards key={day} day={day} />
+      <DragZone onDrop={(id, card, i) => { const p = dropEntry(log?.entries ?? [], id, card, i); if (p) updateEntry(day, id, p); }}>
+        <DayLogCards key={day} day={day} />
+      </DragZone>
       <Text style={s.h2}>Nutrients</Text>
       {foodKcal > 0 && (
         <Text style={[s.dim, { marginBottom: 6 }]}>
