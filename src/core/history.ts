@@ -28,9 +28,10 @@ export function matchUsed(history: UsedFood[], q: string, limit = 8): UsedFood[]
 }
 
 /** Record a use of a food in the history (newest kept, capped). */
-export function recordUse(history: UsedFood[], f: Food, at: number, cap = 300): UsedFood[] {
+export function recordUse(history: UsedFood[], f: Food & { last?: UsedFood['last'] }, at: number, cap = 300): UsedFood[] {
   const prev = history.find((h) => h.key === f.key);
-  const next: UsedFood = { ...f, count: (prev?.count ?? 0) + 1, lastUsed: at };
+  const { count: _c, lastUsed: _l, ...food } = f as UsedFood;
+  const next: UsedFood = { ...food, last: f.last ?? prev?.last, count: (prev?.count ?? 0) + 1, lastUsed: at };
   return [next, ...history.filter((h) => h.key !== f.key)].sort((a, b) => b.lastUsed - a.lastUsed).slice(0, cap);
 }
 

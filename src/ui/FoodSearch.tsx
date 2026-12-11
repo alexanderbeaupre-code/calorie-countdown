@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, Text, TextInput, View } from 'react-native';
 
 import type { Meal } from '@/core/clock';
-import { kcalFor, matchUsed, nutrientsFor, searchPackaged, searchUsda, type Food } from '@/data/foods';
+import { kcalFor, matchUsed, nutrientsFor, searchPackaged, searchUsda, type Food, type UsedFood } from '@/data/foods';
 import { useStore } from '@/data/store';
 
 import { Button } from './Button';
@@ -12,11 +12,13 @@ import { C, fmt, s, hov } from './theme';
 
 function Picker({ food, meal, day, onDone }: { food: Food; meal: Meal; day?: string; onDone: () => void }) {
   const { addEntry } = useStore();
-  const [pi, setPi] = useState(0);
-  const [qtyText, setQtyText] = useState('1');
+  // opens with the amount you logged last time
+  const last = (food as UsedFood).last;
+  const [pi, setPi] = useState(() => Math.max(0, food.portions.findIndex((p) => p.label === last?.portion)));
+  const [qtyText, setQtyText] = useState(last?.qty ? String(last.qty) : '1');
   const qn = Number(qtyText);
   const qty = qtyText.trim() !== '' && qn > 0 && qn <= 100 ? qn : 1;
-  const [grams, setGrams] = useState('');
+  const [grams, setGrams] = useState(last?.grams ? String(last.grams) : '');
   const g = Number(grams);
   const byGrams = grams.trim() !== '' && g > 0 && g <= 5000;
   const portion = food.portions[pi];
@@ -54,12 +56,23 @@ function Picker({ food, meal, day, onDone }: { food: Food; meal: Meal; day?: str
         primary
         tone="food"
         onPress={() => {
-          addEntry('food', kcal, label.slice(0, 120), meal, { nutrients: nutrientsFor(food, usedGrams), food }, day);
+          const amount = byGrams ? { portion: portion.label, qty: 1, grams: g } : { portion: portion.label, qty };
+          addEntry('food', kcal, label.slice(0, 120), meal, { nutrients: nutrientsFor(food, usedGrams), food: { ...food, last: amount } as Food }, day);
           onDone();
         }}
       />
     </View>
   );
+}
+
+/** "Last time 17 g · 50 kcal" for a food you've logged with an amount before. */
+function lastText(food: Food): string | null {
+  const last = (food as UsedFood).last;
+  if (!last || food.source === 'custom') return null;
+  if (last.grams) return `Last time ${fmt(last.grams)} g · ${fmt(Math.round((food.kcal100g * last.grams) / 100))} kcal`;
+  const p = food.portions.find((x) => x.label === last.portion);
+  if (!p) return null;
+  return `Last time ${last.qty === 1 ? '' : `${last.qty} × `}${p.label} · ${fmt(kcalFor(food, p, last.qty))} kcal`;
 }
 
 function Row({ food, meal, day, open, onToggle, onDone }: { food: Food; meal: Meal; day?: string; open: boolean; onToggle: () => void; onDone: () => void }) {
@@ -71,9 +84,9 @@ function Row({ food, meal, day, open, onToggle, onDone }: { food: Food; meal: Me
         <View style={{ flex: 1 }}>
           <Text style={s.body} numberOfLines={2}>{food.name}</Text>
           <Text style={s.dim} numberOfLines={1}>
-            {food.source === 'custom'
+            {lastText(food) ?? (food.source === 'custom'
               ? `${fmt(food.kcal100g)} kcal · your entry`
-              : [food.detail, `${fmt(kcalFor(food, p, 1))} kcal per ${p.label}`].filter(Boolean).join(' · ')}
+              : [food.detail, `${fmt(kcalFor(food, p, 1))} kcal per ${p.label}`].filter(Boolean).join(' · '))}
           </Text>
         </View>
         <Text style={{ color: C.coral, fontSize: 22 }}>{open ? '−' : '+'}</Text>
