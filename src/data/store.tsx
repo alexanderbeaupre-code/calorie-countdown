@@ -155,6 +155,8 @@ type Store = Saved & {
   importCronometer: (data: CronometerImport, opts: { skipLoggedDays: boolean }) => Promise<ImportResult>;
   /** Remove every entry that came from a Cronometer import. */
   removeImported: () => void;
+  /** Replace this device's copy with what's saved in the account. */
+  reloadFromAccount: () => Promise<boolean>;
   setSchedule: (patch: { dayStartHour?: number; kitchenClose?: number | null }) => void;
   setWeight: (lb: number) => void;
   applyBurn: (kcal: number | null) => void;
@@ -386,6 +388,19 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           days: Object.fromEntries(Object.entries(s.days).map(([k, d]) => [k, { ...d, entries: d.entries.filter((e) => e.source !== 'cronometer') }])),
         }));
         remote((id) => supabase!.from('entries').delete().eq('user_id', id).eq('source', 'cronometer'));
+      },
+      reloadFromAccount: async () => {
+        if (!userId) return false;
+        try {
+          const server = await pull(userId);
+          if (!server) return false;
+          setState({ ...server, theme: stateRef.current.theme });
+          setSyncError(null);
+          return true;
+        } catch (e) {
+          setSyncError(e instanceof Error ? e.message : 'Sync failed');
+          return false;
+        }
       },
       setSchedule: (patch) => {
         if (!stateRef.current.profile) return;

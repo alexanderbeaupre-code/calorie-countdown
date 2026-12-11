@@ -159,7 +159,7 @@ export default function SettingsScreen() {
 
 /** Sign-in: email + password (default), or an emailed link as a fallback. */
 function Account() {
-  const { session, signOut, syncError } = useStore();
+  const { session, signOut, syncError, reloadFromAccount } = useStore();
   const [method, setMethod] = useState<'password' | 'link'>('password');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -232,6 +232,10 @@ function Account() {
               }
             />
             {!!msg && <Text style={s.dim}>{msg}</Text>}
+            <Button
+              label="Reload my data from my account"
+              onPress={() => run(async () => ((await reloadFromAccount()) ? 'Reloaded everything saved in your account onto this device.' : 'Couldn’t reach your account. Check your connection and try again.'))}
+            />
             <Button label="Sign out" onPress={signOut} />
           </>
         ) : (
