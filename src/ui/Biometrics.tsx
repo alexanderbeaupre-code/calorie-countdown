@@ -7,8 +7,9 @@ import { pillList } from '@/core/pills';
 import { useStore } from '@/data/store';
 
 import { Button } from './Button';
+import { hhmm, SwipeRow, TimeInput, TimeMark, withTime } from './LogList';
 import { PillTabs } from './PillTabs';
-import { C, F, hov, s } from './theme';
+import { C, hov, s } from './theme';
 
 const clock = (t: number) => new Date(t).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
 
@@ -109,41 +110,65 @@ export function Biometrics({ day, today, compact }: { day: string; today: DayLog
 
 /** The day's weigh-in and readings, each with a remove button. */
 export function BioRows({ day, log }: { day: string; log: DayLog | undefined }) {
-  const { removeReading, removeWeight } = useStore();
-  const today = log;
+  const { removeReading, removeWeight, editWeight, editReading } = useStore();
   const readings = [...(log?.bio ?? [])].sort((a, b) => b.at - a.at);
+  if (!log?.weightLb && !readings.length) return null;
   return (
-    <>
-    {(today?.weightLb || readings.length > 0) && (
-      <View style={{ marginTop: 10 }}>
-        {today?.weightLb ? (
-          <View style={[s.row, { paddingVertical: 6, borderBottomWidth: 1, borderBottomColor: C.line }]}>
-            <View style={{ flex: 1 }}>
-              <Text style={s.body}>Weight</Text>
-              {today.weighedAt ? <Text style={[s.dim, { fontSize: 12 }]}>{clock(today.weighedAt)}</Text> : null}
-            </View>
-            <Text style={{ fontFamily: F.digits, fontSize: 16, color: C.blue }}>{today.weightLb} lb</Text>
-            <Pressable onPress={() => removeWeight(day)} accessibilityRole="button" accessibilityLabel="Remove weigh-in"
-              style={{ width: 36, height: 36, alignItems: 'center', justifyContent: 'center' }}>
-              <Text style={{ color: C.dim, fontSize: 18 }}>×</Text>
-            </Pressable>
-          </View>
-        ) : null}
-        {readings.map((r) => (
-          <View key={r.id} style={[s.row, { paddingVertical: 6, borderBottomWidth: 1, borderBottomColor: C.line }]}>
-            <View style={{ flex: 1 }}>
-              <Text style={s.body}>{bioDef(r.kind).label}</Text>
-              <Text style={[s.dim, { fontSize: 12 }]}>{clock(r.at)}{r.source === 'apple_health' ? ' · Apple Health' : ''}</Text>
-            </View>
-            <Text style={{ fontFamily: F.digits, fontSize: 16, color: C.blue }}>{formatReading(r)}</Text>
-            <Pressable onPress={() => removeReading(day, r.id)} accessibilityRole="button" accessibilityLabel={`Remove ${bioDef(r.kind).label} reading`}
-              style={{ width: 36, height: 36, alignItems: 'center', justifyContent: 'center' }}>
-              <Text style={{ color: C.dim, fontSize: 18 }}>×</Text>
-            </Pressable>
-          </View>
-        ))}
+    <View style={{ backgroundColor: C.bg, borderRadius: 12, overflow: 'hidden', marginTop: 8 }}>
+      {log?.weightLb ? (
+        <SwipeRow title="Weight" label="Weight" at={log.weighedAt} timeSet={log.weighTimeSet} value={`${log.weightLb} lb`} color={C.blue} inset
+          onRemove={() => removeWeight(day)}
+          editor={(done) => (
+            <ValueEditor first={String(log.weightLb)} unit="lb" at={log.weighedAt ?? null} timeSet={!!log.weighTimeSet} onCancel={done}
+              valid={(v) => v > 50 && v < 1000}
+              onSave={(v, _v2, at) => { editWeight(day, { lb: v, ...(at != null ? { at } : {}) }); done(); }} />
+          )} />
+      ) : null}
+      {readings.map((r) => {
+        const d = bioDef(r.kind);
+        return (
+          <SwipeRow key={r.id} title={d.label} label={d.label} at={r.at} timeSet={r.timeSet} value={formatReading(r)} color={C.blue} inset
+            detail={r.source === 'apple_health' ? 'Apple Health' : undefined}
+            onRemove={() => removeReading(day, r.id)}
+            editor={(done) => (
+              <ValueEditor first={String(r.value)} second={d.second ? String(r.value2 ?? '') : undefined} unit={d.unit} at={r.at} timeSet={!!r.timeSet} onCancel={done}
+                valid={(v, v2) => validReading(r.kind, v, v2)}
+                onSave={(v, v2, at) => { editReading(day, r.id, { value: v, ...(d.second ? { value2: v2 ?? null } : {}), ...(at != null ? { at } : {}) }); done(); }} />
+            )} />
+        );
+      })}
+    </View>
+  );
+}
+
+/** Edit a number (two for blood pressure) and its time. */
+function ValueEditor({ first, second, unit, at, timeSet, valid, onSave, onCancel }: {
+  first: string; second?: string; unit: string; at: number | null; timeSet: boolean;
+  valid: (v: number, v2?: number) => boolean; onSave: (v: number, v2: number | undefined, at: number | null) => void; onCancel: () => void;
+}) {
+  const [a, setA] = useState(first);
+  const [b, setB] = useState(second ?? '');
+  const base = at ?? Date.now();
+  const [time, setTime] = useState(at ? hhmm(at) : '');
+  const v = Number(a), v2 = second != null ? Number(b) : undefined;
+  const ok = a.trim() !== '' && valid(v, v2);
+  const save = () => { if (ok) onSave(v, v2, time ? withTime(base, time) : null); };
+  return (
+    <View style={{ backgroundColor: C.field, borderRadius: 12, padding: 10, gap: 8, marginBottom: 8 }}>
+      <View style={[s.row, { gap: 8 }]}>
+        <TextInput value={a} onChangeText={setA} keyboardType="decimal-pad" style={[s.input, { flexGrow: 0, flexBasis: 90, width: 90 }]} accessibilityLabel="Value" onSubmitEditing={save} />
+        {second != null && <><Text style={s.dim}>/</Text><TextInput value={b} onChangeText={setB} keyboardType="decimal-pad" style={[s.input, { flexGrow: 0, flexBasis: 90, width: 90 }]} accessibilityLabel="Second value" onSubmitEditing={save} /></>}
+        <Text style={s.dim}>{unit}</Text>
       </View>
-    )}
-    </>
+      <View style={[s.row, { gap: 8 }]}>
+        <Text style={s.dim}>Time</Text>
+        <TimeInput value={time} onChange={setTime} />
+        <TimeMark set={timeSet || (!!at && time !== hhmm(at))} />
+      </View>
+      <View style={s.row}>
+        <Button label="Save" primary disabled={!ok} onPress={save} />
+        <Button label="Cancel" onPress={onCancel} />
+      </View>
+    </View>
   );
 }

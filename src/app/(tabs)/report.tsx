@@ -6,7 +6,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { maintenanceOver, burnSeries, unlockNote, type BurnModel } from '@/core/burn';
 import {
   addDays, allMeals, dailyBurn, mealTotals, dayGrade, eaten, endOfDayAssumed, endOfDayLogged, exercised, formulaBurn, hasFood, KCAL_PER_LB,
-  mealLabel, mealOf, netVsBurn, parseKey, todayClock, todayKey, trendWeights, type DayLog, type Meal, type Profile,
+  mealLabel, mealOf, netVsBurn, parseKey, todayClock, todayKey, trendWeights, type DayLog, type Entry, type Meal, type Profile,
 } from '@/core/clock';
 import { dayNutrition, macroSplit, targets, type Nutrients } from '@/core/nutrients';
 import { daysInclusive, phaseKind as kindOf, phaseProgress, planTargets, type Phase, type PhaseKind } from '@/core/plan';
@@ -21,7 +21,7 @@ import { useScrollLock } from '@/ui/scrollLock';
 import { BioRows, Biometrics } from '@/ui/Biometrics';
 import { NoteRows, Notes } from '@/ui/Notes';
 import { FoodSearch } from '@/ui/FoodSearch';
-import { EntryRow } from '@/ui/LogList';
+import { EntryRow, StarButton } from '@/ui/LogList';
 import { NutrientBlock } from '@/ui/NutrientBlock';
 import { TrendExplainer } from '@/ui/TrendExplainer';
 import { C, F, fmt, hov, s, useThemeMode } from '@/ui/theme';
@@ -45,8 +45,12 @@ const withBurn = (p: Profile, burn: BurnModel | null, k: string): Profile => (bu
 
 /** The day's log as meal cards, each with its own + Add. */
 function DayLogCards({ day }: { day: string }) {
-  const { days, meals, rawProfile } = useStore();
+  const { days, meals, rawProfile, recipes, saveMealRecipe, removeRecipe } = useStore();
   const [open, setOpen] = useState<string | null>(null);
+  const [saved, setSaved] = useState<{ key: string; msg: string } | null>(null);
+  // a recipe holding exactly this meal's foods, so the star shows filled and a second tap undoes it
+  const sig = (xs: { label: string; kcal: number }[]) => xs.map((x) => `${x.label}|${x.kcal}`).sort().join('~');
+  const recipeFor = (es: Entry[]) => { const k = sig(es.map((e) => ({ label: e.label || 'Food', kcal: e.kcal }))); return recipes.find((r) => sig(r.items) === k); };
   const dz = useDrag();
   const items = [...(days[day]?.entries ?? [])].sort((a, b) => b.at - a.at);
   // the meal plan's meals in time order (set in Settings, Your meals), plus any other meal with food that day
@@ -68,12 +72,22 @@ function DayLogCards({ day }: { day: string }) {
                 <Text style={{ fontFamily: F.digits, fontSize: 17, color: C.ink }}>{g.title}</Text>
                 <View style={[s.row, { gap: 10 }]}>
                   {g.items.length > 0 && <Text style={{ fontFamily: F.digits, fontSize: 16, color: g.color }}>{g.sign}{fmt(total)}</Text>}
+                  {g.key !== 'exercise' && g.items.length > 0 && (() => {
+                    const r = recipeFor(g.items);
+                    return <StarButton on={!!r} label={r ? `Remove ${g.title} recipe` : `Save ${g.title} as a recipe`}
+                      onPress={() => {
+                        if (r) { removeRecipe(r.id); setSaved({ key: g.key, msg: `Removed recipe “${r.name}”.` }); return; }
+                        const name = `${g.title}, ${shortDate(day)}`;
+                        if (saveMealRecipe(name, g.items)) setSaved({ key: g.key, msg: `Saved as recipe “${name}”. Rename it in My foods.` });
+                      }} />;
+                  })()}
                   <Pressable onPress={() => setOpen(on ? null : g.key)} accessibilityRole="button" accessibilityState={{ expanded: on }} accessibilityLabel={on ? 'Done' : `Add to ${g.title}`}
                     style={(st) => ({ minHeight: 36, paddingHorizontal: 12, borderRadius: 10, borderWidth: 1, borderColor: on || hov(st) ? g.color : C.line, justifyContent: 'center' })}>
                     <Text style={{ color: g.color, fontWeight: '600', fontSize: 14 }}>{on ? 'Done' : '+ Add'}</Text>
                   </Pressable>
                 </View>
               </View>
+              {saved?.key === g.key && <Text style={[s.dim, { marginTop: 6 }]}>{saved.msg}</Text>}
               {on && (g.key === 'exercise' ? <View style={{ marginTop: 8 }}><ExerciseSearch day={day} /></View> : <View style={{ marginTop: 8 }}><FoodSearch meal={g.key as Meal} day={day} /></View>)}
               {g.items.length > 0 && (
                 <View style={{ backgroundColor: C.bg, borderRadius: 12, overflow: 'hidden', marginTop: 8 }}>

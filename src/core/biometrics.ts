@@ -4,7 +4,7 @@
  * the rest are readings on the day. Readings carry a source so Apple Health can add them later.
  */
 export type BioKind = 'body_fat' | 'waist' | 'resting_hr' | 'blood_pressure' | 'glucose' | 'sleep';
-export type Reading = { id: string; kind: BioKind; value: number; value2?: number | null; at: number; source?: 'manual' | 'apple_health' };
+export type Reading = { id: string; kind: BioKind; value: number; value2?: number | null; at: number; source?: 'manual' | 'apple_health'; timeSet?: boolean };
 
 export type BioDef = { kind: 'weight' | BioKind; label: string; unit: string; min: number; max: number; step?: number; second?: { label: string; min: number; max: number } };
 

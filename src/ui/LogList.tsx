@@ -1,8 +1,8 @@
 /**
- * A day’s entries, grouped by meal (and exercise). Swipe a row left for Favorite, Recipe and Remove.
+ * A day’s entries, grouped by meal (and exercise). Tap a row or ⋯ for Edit and Remove; ☆ saves a favorite.
  */
-import { createElement, useEffect, useRef, useState } from 'react';
-import { Platform, Pressable, ScrollView, Text, TextInput, View, type ScrollViewInstance } from 'react-native';
+import { createElement, useEffect, useState } from 'react';
+import { Platform, Pressable, Text, TextInput, View } from 'react-native';
 
 import { allMeals, mealLabel, mealOf, type Entry, type Meal } from '@/core/clock';
 import { useStore } from '@/data/store';
@@ -11,21 +11,10 @@ import { Button } from './Button';
 import { Grip, useDrag } from './DragSort';
 import { C, fmt, hov, s } from './theme';
 
-function Action({ label, color, onPress, light }: { label: string; color: string; onPress: () => void; light?: boolean }) {
-  return (
-    <Pressable
-      onPress={onPress}
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      style={({ pressed }) => ({ width: ACTION_W, alignItems: 'center', justifyContent: 'center', backgroundColor: color, opacity: pressed ? 0.75 : 1 })}>
-      <Text style={{ color: light ? '#FFFFFF' : '#1A1A1A', fontWeight: '700', fontSize: 13 }}>{label}</Text>
-    </Pressable>
-  );
-}
 
-const hhmm = (at: number) => { const d = new Date(at); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+export const hhmm = (at: number) => { const d = new Date(at); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
 /** The same day as `at`, at the clock time "HH:MM". */
-function withTime(at: number, t: string): number | null {
+export function withTime(at: number, t: string): number | null {
   const m = /^(\d{1,2}):(\d{2})/.exec(t.trim());
   if (!m || +m[1] > 23 || +m[2] > 59) return null;
   const d = new Date(at);
@@ -42,7 +31,7 @@ export function TimeMark({ set }: { set: boolean }) {
   );
 }
 
-function TimeInput({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+export function TimeInput({ value, onChange }: { value: string; onChange: (v: string) => void }) {
   if (Platform.OS === 'web') {
     return createElement('input', {
       type: 'time', value, 'aria-label': 'Time',
@@ -102,57 +91,69 @@ function EntryEditor({ day, entry, onDone }: { day: string; entry: Entry; onDone
   );
 }
 
-function RecipePicker({ entry, onDone }: { entry: Entry; onDone: (msg: string) => void }) {
-  const { recipes, addToRecipe } = useStore();
-  const [name, setName] = useState('');
-  const create = () => {
-    const n = name.trim();
-    if (!n) return;
-    addToRecipe(entry, { name: n });
-    onDone(`Added to new recipe “${n}”.`);
-  };
+/**
+ * One logged row: name, time with its mark, amount and a ⋯ button. Tapping the row or ⋯ opens a
+ * plain menu under it (Edit, Favorite, Remove). `below` shows editors under the row.
+ */
+/** A plain star button: ☆ off, ★ on. Used for favorites and, on Report meal cards, saving the meal as a recipe. */
+export function StarButton({ on, onPress, label }: { on: boolean; onPress: () => void; label: string }) {
   return (
-    <View style={{ backgroundColor: C.field, borderRadius: 12, padding: 10, gap: 8, marginBottom: 8 }}>
-      <Text style={s.dim}>Add to a recipe</Text>
-      {recipes.length > 0 && (
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-          {recipes.map((r) => (
-            <Pressable
-              key={r.id}
-              onPress={() => { addToRecipe(entry, { id: r.id }); onDone(`Added to “${r.name}”.`); }}
-              accessibilityRole="button"
-              style={{ borderWidth: 1, borderColor: C.line, borderRadius: 10, paddingHorizontal: 10, minHeight: 36, justifyContent: 'center' }}>
-              <Text style={{ color: C.ink, fontSize: 14 }}>{r.name}</Text>
+    <Pressable onPress={onPress} accessibilityRole="button" accessibilityState={{ selected: on }} accessibilityLabel={label} hitSlop={6}
+      style={(st) => ({ width: 32, height: 32, borderRadius: 8, alignItems: 'center', justifyContent: 'center', backgroundColor: hov(st) ? C.track : 'transparent' })}>
+      <Text style={{ color: on ? C.ink : C.dim, fontSize: 17, lineHeight: 20 }}>{on ? '★' : '☆'}</Text>
+    </Pressable>
+  );
+}
+
+function RowBase({ title, at, timeSet, value, valueColor, inset, left, actions, below, lifted, rowRef, label, star, detail }: {
+  title: string; at?: number | null; timeSet?: boolean; value: string; valueColor: string; inset?: boolean; left?: React.ReactNode;
+  actions: { label: string; onPress: () => void }[]; below?: React.ReactNode; lifted?: { dy: number } | null; rowRef?: (r: unknown) => void; label: string;
+  star?: { on: boolean; onPress: () => void }; detail?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <View ref={rowRef as never} style={lifted ? { transform: [{ translateY: lifted.dy }], zIndex: 5, opacity: 0.9 } : undefined}>
+      <Pressable onPress={() => setOpen(!open)} accessibilityRole="button" accessibilityState={{ expanded: open }} accessibilityLabel={`${label}, ${value}`}
+        style={(st) => [s.row, { justifyContent: 'space-between', paddingVertical: 8, paddingHorizontal: inset ? 12 : 0, borderBottomWidth: 1, borderBottomColor: C.line,
+          backgroundColor: lifted || hov(st) ? C.panel : C.bg }]}>
+        {left}
+        <View style={{ flex: 1 }}>
+          <Text style={s.body} numberOfLines={2}>{title}</Text>
+          {at ? (
+            <View style={[s.row, { gap: 4 }]}>
+              <Text style={s.dim}>{new Date(at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}</Text>
+              <TimeMark set={!!timeSet} />
+            </View>
+          ) : null}
+          {detail ? <Text style={[s.dim, { color: C.ink, marginTop: 2 }]}>{detail}</Text> : null}
+        </View>
+        <Text style={{ color: valueColor, fontSize: 16, fontVariant: ['tabular-nums'], flexShrink: 1, textAlign: 'right', marginLeft: 8 }} numberOfLines={2}>{value}</Text>
+        {star && <StarButton on={star.on} onPress={star.onPress} label={star.on ? `Unfavorite ${label}` : `Favorite ${label}`} />}
+        <Pressable onPress={() => setOpen(!open)} accessibilityRole="button" accessibilityLabel={open ? 'Hide actions' : 'More actions'} hitSlop={6}
+          style={(st) => ({ width: 32, height: 32, borderRadius: 8, alignItems: 'center', justifyContent: 'center', backgroundColor: hov(st) ? C.track : 'transparent' })}>
+          <Text style={{ color: C.dim, fontSize: 18, lineHeight: 20 }}>⋯</Text>
+        </Pressable>
+      </Pressable>
+      {open && (
+        <View style={[s.row, { justifyContent: 'flex-end', gap: 4, paddingVertical: 4, paddingHorizontal: inset ? 8 : 0, borderBottomWidth: 1, borderBottomColor: C.line, backgroundColor: C.bg }]}>
+          {actions.map((a) => (
+            <Pressable key={a.label} onPress={() => { setOpen(false); a.onPress(); }} accessibilityRole="button" accessibilityLabel={a.label}
+              style={(st) => ({ paddingHorizontal: 12, minHeight: 34, justifyContent: 'center', borderRadius: 8, backgroundColor: hov(st) ? C.panel : 'transparent' })}>
+              <Text style={{ color: C.ink, fontSize: 14 }}>{a.label}</Text>
             </Pressable>
           ))}
         </View>
       )}
-      <View style={s.row}>
-        <TextInput value={name} onChangeText={setName} placeholder="New recipe name" placeholderTextColor={C.dim} style={s.input} onSubmitEditing={create} accessibilityLabel="New recipe name" />
-        <Button label="Create" tone="food" primary onPress={create} disabled={!name.trim()} />
-      </View>
-      <Pressable onPress={() => onDone('')} accessibilityRole="button" style={{ alignSelf: 'flex-start', minHeight: 32, justifyContent: 'center' }}>
-        <Text style={s.dim}>Cancel</Text>
-      </Pressable>
+      {below}
     </View>
   );
 }
 
-const ACTION_W = 76;
-/** A mouse can't swipe, so desktop browsers get a ⋯ button that slides the actions open. */
-const MOUSE = Platform.OS === 'web' && typeof window !== 'undefined' && !!window.matchMedia?.('(hover: hover) and (pointer: fine)').matches;
-
-/**
- * A logged item. Swiping left reveals the actions. This is a plain horizontal scroll that snaps
- * open or closed, so the browser (or OS) decides the direction: vertical drags always scroll the page.
- */
+/** A logged food or workout. */
 export function EntryRow({ day, entry, card, inset }: { day: string; entry: Entry; card?: string; inset?: boolean }) {
   const { removeEntry, toggleFavorite, isFavorite } = useStore();
   const dz = useDrag();
-  const lifted = dz?.drag?.id === entry.id;
-  const ref = useRef<ScrollViewInstance>(null);
-  const [width, setWidth] = useState(0);
-  const [recipeOpen, setRecipeOpen] = useState(false);
+  const lifted = dz?.drag?.id === entry.id ? { dy: dz.drag.dy } : null;
   const [editOpen, setEditOpen] = useState(false);
   const [note, setNote] = useState('');
   useEffect(() => {
@@ -162,55 +163,22 @@ export function EntryRow({ day, entry, card, inset }: { day: string; entry: Entr
   }, [note]);
   const fav = isFavorite(entry);
   const food = entry.kind === 'food';
-  const actionsW = ACTION_W * (food ? 4 : 3);
-  const [open, setOpen] = useState(false);
-  const close = () => { ref.current?.scrollTo({ x: 0, animated: true }); setOpen(false); };
-  const toggle = () => { ref.current?.scrollTo({ x: open ? 0 : actionsW, animated: true }); setOpen(!open); };
-  const snap = (Platform.OS === 'web' ? { scrollSnapType: 'x mandatory', overscrollBehaviorX: 'contain' } : {}) as object;
-  const snapItem = (align: 'start' | 'end') => (Platform.OS === 'web' ? { scrollSnapAlign: align } : {}) as object;
-
   return (
-    <View ref={(r) => { if (dz && card) dz.row(entry.id, card, r as never); }} onLayout={(e) => setWidth(e.nativeEvent.layout.width)}
-      style={lifted ? { transform: [{ translateY: dz!.drag!.dy }], zIndex: 5, opacity: 0.9, shadowColor: '#000', shadowOpacity: 0.3, shadowRadius: 8 } : undefined}>
-      <ScrollView
-        ref={ref}
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        bounces={false}
-        decelerationRate="fast"
-        snapToOffsets={[0, actionsW]}
-        snapToEnd={false}
-        style={snap}>
-        <View style={[s.row, snapItem('start'), { width: width || '100%', justifyContent: 'space-between', paddingVertical: 8, paddingHorizontal: inset ? 12 : 0, borderBottomWidth: 1, borderBottomColor: C.line, backgroundColor: lifted ? C.panel : C.bg }]}>
-          {dz && card && food && <Grip id={entry.id} label={entry.label || 'entry'} />}
-          <View style={{ flex: 1 }}>
-            <Text style={s.body} numberOfLines={2}>{fav ? '★ ' : ''}{entry.label || (food ? 'Food' : 'Workout')}</Text>
-            <View style={[s.row, { gap: 4 }]}>
-              <Text style={s.dim}>{new Date(entry.at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}</Text>
-              <TimeMark set={!!entry.timeSet} />
-            </View>
-          </View>
-          <Text style={{ color: food ? C.coral : C.glow, fontSize: 16, fontVariant: ['tabular-nums'] }}>
-            {food ? '+' : '−'}{fmt(entry.kcal)}
-          </Text>
-          {MOUSE && (
-            <Pressable onPress={toggle} accessibilityRole="button" accessibilityLabel={open ? 'Hide actions' : 'More actions'}
-              style={(st) => ({ width: 32, height: 32, borderRadius: 8, alignItems: 'center', justifyContent: 'center', backgroundColor: hov(st) ? C.panel : 'transparent' })}>
-              <Text style={{ color: C.dim, fontSize: 18, lineHeight: 20 }}>⋯</Text>
-            </Pressable>
-          )}
-        </View>
-        <View style={[{ flexDirection: 'row', width: actionsW }, snapItem('end')]}>
-          <Action label="Edit" color={C.teal} onPress={() => { setEditOpen(true); setRecipeOpen(false); setNote(''); close(); }} />
-          <Action label={fav ? 'Unfavorite' : 'Favorite'} color={C.gold} onPress={() => { toggleFavorite(entry); setNote(fav ? 'Removed from favorites.' : 'Saved to favorites.'); close(); }} />
-          {food && <Action label="Recipe" color={C.coral} onPress={() => { setRecipeOpen(true); setNote(''); close(); }} />}
-          <Action label="Remove" light color="#B8352A" onPress={() => removeEntry(day, entry.id)} />
-        </View>
-      </ScrollView>
-      {editOpen && <EntryEditor day={day} entry={entry} onDone={() => setEditOpen(false)} />}
-      {recipeOpen && <RecipePicker entry={entry} onDone={(m) => { setRecipeOpen(false); setNote(m); }} />}
-      {!!note && <Text style={[s.dim, { color: food ? C.coral : C.glow, marginTop: 4 }]}>{note}</Text>}
-    </View>
+    <RowBase
+      title={entry.label || (food ? 'Food' : 'Workout')} label={entry.label || (food ? 'Food' : 'Workout')}
+      at={entry.at} timeSet={entry.timeSet} value={`${food ? '+' : '−'}${fmt(entry.kcal)}`} valueColor={food ? C.coral : C.glow} inset={inset}
+      rowRef={(r) => { if (dz && card) dz.row(entry.id, card, r as never); }} lifted={lifted}
+      star={{ on: fav, onPress: () => { toggleFavorite(entry); setNote(fav ? 'Removed from favorites.' : 'Saved to favorites.'); } }}
+      left={dz && card && food ? <Grip id={entry.id} label={entry.label || 'entry'} /> : undefined}
+      actions={[
+        { label: 'Edit', onPress: () => { setEditOpen(true); setNote(''); } },
+        { label: 'Remove', onPress: () => removeEntry(day, entry.id) },
+      ]}
+      below={<>
+        {editOpen && <View style={{ padding: inset ? 8 : 0 }}><EntryEditor day={day} entry={entry} onDone={() => setEditOpen(false)} /></View>}
+        {!!note && <Text style={[s.dim, { marginTop: 4, paddingHorizontal: inset ? 12 : 0 }]}>{note}</Text>}
+      </>}
+    />
   );
 }
 
@@ -250,5 +218,18 @@ export function LogList({ day, entries, show = 'all', meal, empty }: { day: stri
         </View>
       ))}
     </View>
+  );
+}
+
+/** A logged weigh-in, reading or note, laid out like a food row. `editor` shows under it while editing. */
+export function SwipeRow({ title, at, timeSet, value, color, inset, onRemove, editor, label, detail }: {
+  title: string; detail?: string; at?: number | null; timeSet?: boolean; value: string; color: string; inset?: boolean; onRemove: () => void;
+  editor: (done: () => void) => React.ReactNode; label: string;
+}) {
+  const [editing, setEditing] = useState(false);
+  return (
+    <RowBase title={title} label={label} at={at} timeSet={timeSet} value={value} valueColor={color} inset={inset} detail={detail}
+      actions={[{ label: 'Edit', onPress: () => setEditing(true) }, { label: 'Remove', onPress: onRemove }]}
+      below={editing ? <View style={{ padding: inset ? 8 : 0 }}>{editor(() => setEditing(false))}</View> : undefined} />
   );
 }

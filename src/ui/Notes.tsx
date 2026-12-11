@@ -7,6 +7,7 @@ import { cleanNoteKind, DEFAULT_NOTE_PILLS, formatNote, NOTE_IDEAS, noteDef, rat
 import { useStore } from '@/data/store';
 
 import { Button } from './Button';
+import { hhmm, SwipeRow, TimeInput, TimeMark, withTime } from './LogList';
 import { PillTabs } from './PillTabs';
 import { C, hov, s } from './theme';
 
@@ -126,26 +127,62 @@ export function Notes({ day, log, compact }: { day: string; log: DayLog | undefi
 
 /** The day's notes, newest first, each with a remove button. */
 export function NoteRows({ day, log }: { day: string; log: DayLog | undefined }) {
-  const { removeNote } = useStore();
+  const { removeNote, editNote } = useStore();
   const notes = [...(log?.notes ?? [])].sort((a, b) => b.at - a.at);
+  if (!notes.length) return null;
   return (
-    <>
-    {notes.length > 0 && (
-      <View style={{ marginTop: 10 }}>
-        {notes.map((n) => (
-          <View key={n.id} style={[s.row, { paddingVertical: 6, borderBottomWidth: 1, borderBottomColor: C.line, alignItems: 'flex-start' }]}>
-            <View style={{ flex: 1 }}>
-              <Text style={s.body}>{noteDef(n.kind).label}<Text style={[s.dim, { fontSize: 12 }]}>  {clock(n.at)}</Text></Text>
-              <Text style={[s.body, { color: n.rating ? C.yellow : C.ink }]}>{formatNote(n)}</Text>
-            </View>
-            <Pressable onPress={() => removeNote(day, n.id)} accessibilityRole="button" accessibilityLabel={`Remove ${noteDef(n.kind).label} note`}
-              style={{ width: 36, height: 36, alignItems: 'center', justifyContent: 'center' }}>
-              <Text style={{ color: C.dim, fontSize: 18 }}>×</Text>
+    <View style={{ backgroundColor: C.bg, borderRadius: 12, overflow: 'hidden', marginTop: 8 }}>
+      {notes.map((n) => {
+        const d = noteDef(n.kind);
+        const words = [n.rating ? ratingWord(n.kind, n.rating) : '', n.text.trim()].filter(Boolean).join(' · ');
+        return (
+          <SwipeRow key={n.id} title={d.label} label={`${d.label} note`} at={n.at} timeSet={n.timeSet} inset
+            value={n.rating ? `${n.rating}/5` : ''} color={C.yellow} detail={words || undefined}
+            onRemove={() => removeNote(day, n.id)}
+            editor={(done) => <NoteEditor kind={n.kind} rating={n.rating ?? null} text={n.text} at={n.at} timeSet={!!n.timeSet} onCancel={done}
+              onSave={(p) => { editNote(day, n.id, p); done(); }} />} />
+        );
+      })}
+    </View>
+  );
+}
+
+/** Change a note's rating, text or time. */
+function NoteEditor({ kind, rating, text, at, timeSet, onSave, onCancel }: {
+  kind: string; rating: number | null; text: string; at: number; timeSet: boolean;
+  onSave: (p: { rating?: number | null; text: string; at?: number }) => void; onCancel: () => void;
+}) {
+  const d = noteDef(kind);
+  const [r, setR] = useState<number | null>(rating);
+  const [t, setT] = useState(text);
+  const [time, setTime] = useState(hhmm(at));
+  const ok = validNote(kind, r, t);
+  const save = () => { if (!ok) return; const nat = withTime(at, time); onSave({ ...(d.rating ? { rating: r } : {}), text: t, ...(nat != null ? { at: nat } : {}) }); };
+  return (
+    <View style={{ backgroundColor: C.field, borderRadius: 12, padding: 10, gap: 8, marginBottom: 8 }}>
+      {d.rating && (
+        <View style={[s.row, { gap: 6 }]}>
+          {[1, 2, 3, 4, 5].map((i) => (
+            <Pressable key={i} onPress={() => setR(i)} accessibilityRole="radio" accessibilityState={{ selected: r === i }} accessibilityLabel={`${i}, ${ratingWord(kind, i)}`}
+              style={(st) => ({ width: 40, height: 36, borderRadius: 10, borderWidth: 1, alignItems: 'center', justifyContent: 'center',
+                borderColor: r === i || hov(st) ? C.ink : C.line, backgroundColor: r === i ? C.panel : 'transparent' })}>
+              <Text style={{ color: C.ink, fontSize: 15 }}>{i}</Text>
             </Pressable>
-          </View>
-        ))}
+          ))}
+          {r ? <Text style={s.dim}>{ratingWord(kind, r)}</Text> : null}
+        </View>
+      )}
+      <TextInput value={t} onChangeText={setT} placeholder={d.rating ? 'Add a note (optional)' : 'Note'} placeholderTextColor={C.dim} multiline maxLength={2000}
+        style={[s.input, { minHeight: 60, textAlignVertical: 'top' }]} accessibilityLabel="Note text" />
+      <View style={[s.row, { gap: 8 }]}>
+        <Text style={s.dim}>Time</Text>
+        <TimeInput value={time} onChange={setTime} />
+        <TimeMark set={timeSet || time !== hhmm(at)} />
       </View>
-    )}
-    </>
+      <View style={s.row}>
+        <Button label="Save" primary disabled={!ok} onPress={save} />
+        <Button label="Cancel" onPress={onCancel} />
+      </View>
+    </View>
   );
 }

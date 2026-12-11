@@ -99,6 +99,7 @@ export type DayLog = {
   entries: Entry[];
   weightLb?: number; // weigh-in for that day, if any
   weighedAt?: number | null; // when it was taken (older weigh-ins have none)
+  weighTimeSet?: boolean; // the weigh-in time was set by hand
   /** For a day with no food logged: 'fast' = really ate nothing; 'skip' = leave it out instead of assuming maintenance. */
   status?: DayStatus;
   /** Biometric readings that day other than weight (body fat, blood pressure, ...). */
