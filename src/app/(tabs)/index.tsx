@@ -5,7 +5,7 @@ import { Modal, Pressable, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import {
-  addDays, dailyBurn, dayGrade, dayStart, eaten, endOfDayLogged, exercised, hasFood, kitchen, mealForTime, mealLabel, mealTotals, netVsBurn,
+  addDays, dailyBurn, dayGrade, dayStart, eaten, endOfDayLogged, exercised, hasFood, kitchen, mealForTime, mealLabel, mealOf, mealTotals, netVsBurn,
   overallClock, parseKey, todayClock, todayKey, trendWeights, type DayLog, type Days, type Meal, type Profile,
 } from '@/core/clock';
 import { activePlan, planTargets, type PhaseProgress } from '@/core/plan';
@@ -18,6 +18,7 @@ import { Biometrics } from '@/ui/Biometrics';
 import { Notes } from '@/ui/Notes';
 import { ExerciseSearch } from '@/ui/ExerciseSearch';
 import { FoodSearch } from '@/ui/FoodSearch';
+import { PlannedRows } from '@/ui/Planned';
 import { DragZone, dropEntry } from '@/ui/DragSort';
 import { LogList } from '@/ui/LogList';
 import { useScrollLock } from '@/ui/scrollLock';
@@ -224,6 +225,9 @@ function MealView({ profile, days, todayK, now }: { profile: Profile; days: Days
 
 type MealClockResult = ReturnType<typeof mealClock>;
 
+/** A meal time (minutes after midnight) that hasn't come yet today. */
+const laterToday = (at?: number) => { const d = new Date(); return at != null && at > d.getHours() * 60 + d.getMinutes(); };
+
 type How = 'spread' | 'next' | 'bank';
 
 /** The same three choices for a skipped meal and for workout calories. */
@@ -285,7 +289,7 @@ function WorkoutLine({ c, todayK }: { c: MealClockResult; todayK: string }) {
 
 /** "Lunch not logged · Skip" for meals you haven't settled, "Lunch skipped · Undo" for ones you skipped. */
 function SkipLines({ c, todayK }: { c: MealClockResult; todayK: string }) {
-  const { rawProfile, setPrefs } = useStore();
+  const { rawProfile, setPrefs, days, removeEntry } = useStore();
   const [ask, setAsk] = useState<string | null>(null);
   const items = rawProfile?.skipped?.day === todayK ? rawProfile.skipped.items : [];
   const save = (next: typeof items) => setPrefs({ skipped: { day: todayK, items: next } });
@@ -293,7 +297,13 @@ function SkipLines({ c, todayK }: { c: MealClockResult; todayK: string }) {
   const m = ask ? c.meals.find((x) => x.key === ask) : null;
   const i = m ? c.meals.indexOf(m) : -1;
   const after = m ? c.meals.slice(i + 1).filter((x) => !x.closed && !x.pending) : [];
-  const pick = (how: How) => { if (m) save([...items.filter((x) => x.key !== m.key), { key: m.key, how }]); setAsk(null); };
+  const pick = (how: How) => {
+    if (m) {
+      save([...items.filter((x) => x.key !== m.key), { key: m.key, how }]);
+      for (const e of days[todayK]?.planned ?? []) if (mealOf(e) === m.key) removeEntry(todayK, e.id);
+    }
+    setAsk(null);
+  };
   const link = (label: string, onPress: () => void, a11y: string) => (
     <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={a11y} hitSlop={8}>
       {(st) => <Text style={{ color: hov(st) ? C.ink : C.dim, fontSize: 14, fontWeight: '600', textDecorationLine: 'underline' }}>{label}</Text>}
@@ -465,7 +475,8 @@ export default function ClockScreen() {
         )}
         <MealTabs value={meal} onChange={setMeal} totals={mealTotals(today)} />
         <View style={{ height: 8 }} />
-        <FoodSearch meal={meal} />
+        <FoodSearch meal={meal} plan={laterToday(mealPlanOf(rawProfile, meals, todayK)[meal]?.at) ? 'can' : undefined} />
+        <PlannedRows day={todayK} meal={meal} />
         <DragZone onDrop={(id, card, i) => { const p = dropEntry(entries, id, card, i); if (p) updateEntry(todayK, id, p); }}>
           <LogList day={todayK} entries={entries} meal={meal} empty={`Nothing in ${mealLabel(meal, meals)} yet today. Search above to add food.`} />
         </DragZone>

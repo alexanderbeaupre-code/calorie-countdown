@@ -210,3 +210,21 @@ test('workout calories go where you choose: eat anytime, the next meal, or sprea
   // another day's choice does nothing
   assert.equal(mealClock(plan as never, p, d, now, null, { day: '2026-12-10', how: 'next' }).bonus, 300);
 });
+
+test('food logged ahead of time sets its meal size without counting as eaten', async () => {
+  const { mealClock } = await import('../src/core/mealplan.ts');
+  const { eaten } = await import('../src/core/clock.ts');
+  const plan = { breakfast: { at: 480, kcal: 300 }, lunch: { at: 750, kcal: 500 }, snack: { at: 930, kcal: 200 }, dinner: { at: 1110, kcal: 600 } };
+  const p = { weightLb: 166, goalLb: 150, heightIn: 67, age: 37, sex: 'm' as const, activity: 1.375, deficitTarget: 0, burnOverride: 1600, dayStartHour: 0 };
+  const at = (h: number) => new Date(2026, 11, 11, h).getTime();
+  const d = {
+    entries: [{ id: 'b', kind: 'food' as const, kcal: 300, label: 'b', at: at(8), meal: 'breakfast' }],
+    planned: [{ id: 'p', kind: 'food' as const, kcal: 800, label: 'Steak', at: at(18), meal: 'dinner', planned: true }],
+  };
+  const c = mealClock(plan as never, p, d, new Date(2026, 11, 11, 10, 0), null, null);
+  assert.equal(eaten(d), 300);
+  assert.equal(Math.round(c.meals.find((m) => m.key === 'dinner')!.kcal), 800);
+  // the 200 extra comes out of lunch and snack by size: 500 → 357, 200 → 143
+  assert.equal(Math.round(c.size), 357);
+  assert.equal(Math.round(c.meals.find((m) => m.key === 'snack')!.kcal), 143);
+});

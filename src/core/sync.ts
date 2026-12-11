@@ -12,7 +12,7 @@ type Copy = { days: Days; pending?: Pending };
 /** Find an entry and its day by id. */
 export function findEntry(days: Days, id: string): [string, Entry] | null {
   for (const [k, d] of Object.entries(days)) {
-    const e = d.entries.find((x) => x.id === id);
+    const e = d.entries.find((x) => x.id === id) ?? d.planned?.find((x) => x.id === id);
     if (e) return [k, e];
   }
   return null;
@@ -24,13 +24,17 @@ export function mergePending<T extends Copy>(server: T, local: Copy): T {
   if (!p.upsert.length && !p.del.length && !p.weights.length) return server;
   const days: Days = { ...server.days };
   const drop = new Set([...p.del, ...p.upsert]);
-  for (const [k, d] of Object.entries(days)) if (d.entries.some((e) => drop.has(e.id))) days[k] = { ...d, entries: d.entries.filter((e) => !drop.has(e.id)) };
+  for (const [k, d] of Object.entries(days)) {
+    if (d.entries.some((e) => drop.has(e.id)) || d.planned?.some((e) => drop.has(e.id))) {
+      days[k] = { ...d, entries: d.entries.filter((e) => !drop.has(e.id)), ...(d.planned && { planned: d.planned.filter((e) => !drop.has(e.id)) }) };
+    }
+  }
   for (const id of p.upsert) {
     const hit = findEntry(local.days, id);
     if (!hit) continue;
     const [k, e] = hit;
     const d = days[k] ?? { entries: [] };
-    days[k] = { ...d, entries: [...d.entries, e] };
+    days[k] = e.planned ? { ...d, planned: [...(d.planned ?? []), e] } : { ...d, entries: [...d.entries, e] };
   }
   for (const k of p.weights) {
     const w = local.days[k]?.weightLb;

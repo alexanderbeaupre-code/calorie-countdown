@@ -24,6 +24,7 @@ import { NoteRows, Notes } from '@/ui/Notes';
 import { FoodSearch } from '@/ui/FoodSearch';
 import { BLOCK, EntryRow, StarButton } from '@/ui/LogList';
 import { SoupIcon } from '@/ui/SoupIcon';
+import { PlannedRows } from '@/ui/Planned';
 import { Notice } from '@/ui/Notice';
 import { WentWild } from '@/ui/WentWild';
 import { WILD } from '@/core/wild';
@@ -51,6 +52,11 @@ const withBurn = (p: Profile, burn: BurnModel | null, k: string): Profile => (bu
 /** The day's log as meal cards, each with its own + Add. */
 function DayLogCards({ day }: { day: string }) {
   const { days, meals, rawProfile, recipes, saveMealRecipe, removeRecipe, setPrefs } = useStore();
+  const todayK = rawProfile ? todayKey(rawProfile) : day;
+  const ahead = day > todayK;
+  const planAt = mealPlanOf(rawProfile, meals, day);
+  const nowMin = new Date().getHours() * 60 + new Date().getMinutes();
+  const planMode = (k: string) => (ahead ? 'only' as const : day === todayK && (planAt[k]?.at ?? -1) > nowMin ? 'can' as const : undefined);
   const skips = rawProfile?.skipped?.day === day ? rawProfile.skipped.items : [];
   const [open, setOpen] = useState<string | null>(null);
   const [saved, setSaved] = useState<{ key: string; msg: string } | null>(null);
@@ -71,11 +77,11 @@ function DayLogCards({ day }: { day: string }) {
   const hasWild = items.some((e) => e.kind === 'food' && mealOf(e) === WILD);
   if (hasWild || extraKeys.includes(WILD)) ids.push(WILD);
   const addable = [...hidden.map((m) => ({ key: m.key as string, label: m.label })),
-    ...(rawProfile?.wentWild !== false && !ids.includes(WILD) ? [{ key: WILD, label: 'Went wild' }] : [])];
+    ...(rawProfile?.wentWild !== false && !ahead && !ids.includes(WILD) ? [{ key: WILD, label: 'Went wild' }] : [])];
   const pick = (k: string) => { setExtra({ day, keys: [...extraKeys, k] }); setPicking(false); setOpen(k); };
   const groups = [
     ...ids.map((m) => ({ key: m, title: mealLabel(m, meals), sign: '+', color: C.coral, items: items.filter((e) => e.kind === 'food' && mealOf(e) === m) })),
-    { key: 'exercise', title: 'Exercise', sign: '−', color: C.glow, items: items.filter((e) => e.kind === 'exercise') },
+    ...(ahead ? [] : [{ key: 'exercise', title: 'Exercise', sign: '−', color: C.glow, items: items.filter((e) => e.kind === 'exercise') }]),
   ];
   const addCat = (
     <View style={{ marginBottom: 10 }}>
@@ -137,7 +143,8 @@ function DayLogCards({ day }: { day: string }) {
               </View>
               {saved?.key === g.key && <Notice text={saved.msg} color={g.key === WILD ? C.coral : C.dim} onClear={() => setSaved(null)} />}
               {on && g.key === WILD && <WentWild day={day} onDone={(m) => { setOpen(null); setSaved({ key: WILD, msg: m }); }} />}
-              {on && g.key !== WILD && (g.key === 'exercise' ? <View style={{ marginTop: 8 }}><ExerciseSearch day={day} /></View> : <View style={{ marginTop: 8 }}><FoodSearch meal={g.key as Meal} day={day} /></View>)}
+              {on && g.key !== WILD && (g.key === 'exercise' ? <View style={{ marginTop: 8 }}><ExerciseSearch day={day} /></View> : <View style={{ marginTop: 8 }}><FoodSearch meal={g.key as Meal} day={day} plan={planMode(g.key)} /></View>)}
+              {g.key !== 'exercise' && g.key !== WILD && <PlannedRows day={day} meal={g.key as Meal} />}
               {g.items.length > 0 && (
                 <View style={BLOCK}>
                   {g.items.map((e) => <EntryRow key={e.id} day={day} entry={e} card={g.key} inset />)}
@@ -147,10 +154,12 @@ function DayLogCards({ day }: { day: string }) {
           </View>
         );
       })}
+      {!ahead && <>
       <SideCard title="Biometrics" color={C.blue} open={open === 'bio'} toggle={() => setOpen(open === 'bio' ? null : 'bio')}
         form={<Biometrics day={day} today={days[day]} compact />} rows={<BioRows day={day} log={days[day]} />} />
       <SideCard title="Notes" color={C.yellow} open={open === 'notes'} toggle={() => setOpen(open === 'notes' ? null : 'notes')}
         form={<Notes day={day} log={days[day]} compact />} rows={<NoteRows day={day} log={days[day]} />} />
+      </>}
     </View>
   );
 }
@@ -184,7 +193,8 @@ function DayReport({ day, setDay, todayK }: { day: string; setDay: (k: string) =
   const { totals, foodKcal, coveredKcal } = dayNutrition(entries);
   const coverage = foodKcal ? coveredKcal / foodKcal : 0;
   const split = macroSplit(totals);
-  const title = day === todayK ? 'Today' : day === addDays(todayK, -1) ? 'Yesterday' : longDate(day);
+  const title = day === todayK ? 'Today' : day === addDays(todayK, -1) ? 'Yesterday' : day === addDays(todayK, 1) ? 'Tomorrow' : longDate(day);
+  const ahead = day > todayK;
   const nav = (label: string, to: string, disabled = false) => (
     <Pressable onPress={() => setDay(to)} disabled={disabled} accessibilityRole="button" accessibilityLabel={label}
       style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center', opacity: disabled ? 0.3 : 1 }}>
@@ -196,9 +206,10 @@ function DayReport({ day, setDay, todayK }: { day: string; setDay: (k: string) =
       <View style={[s.row, { justifyContent: 'space-between', marginBottom: 8 }]}>
         {nav('Previous day', addDays(day, -1))}
         <Text style={s.h1}>{title}</Text>
-        {nav('Next day', addDays(day, 1), day >= todayK)}
+        {nav('Next day', addDays(day, 1), day > todayK)}
       </View>
-      <View style={[s.card, { flexDirection: 'row', justifyContent: 'space-around' }]}>
+      {ahead && <Text style={[s.dim, { textAlign: 'center' }]}>Plan food ahead. It counts once you tap Ate it.</Text>}
+      {!ahead && <View style={[s.card, { flexDirection: 'row', justifyContent: 'space-around' }]}>
         {[
           { label: 'Eaten', value: food ? `+${fmt(food)}` : '0', color: C.coral },
           { label: 'Burned (exercise)', value: moved ? `−${fmt(moved)}` : '0', color: C.glow },
@@ -209,21 +220,21 @@ function DayReport({ day, setDay, todayK }: { day: string; setDay: (k: string) =
             <Text style={s.dim}>{x.label}</Text>
           </View>
         ))}
-      </View>
+      </View>}
       {fastBrokenOn(days, day) != null && <Text style={[s.dim, { marginTop: 8, textAlign: 'center' }]}>Fasted {fastLabel(fastBrokenOn(days, day)!)} before the first food</Text>}
       <Text style={s.h2}>Log</Text>
       <DragZone onDrop={(id, card, i) => { const p = dropEntry(log?.entries ?? [], id, card, i); if (p) updateEntry(day, id, p); }}>
         <DayLogCards key={day} day={day} />
       </DragZone>
-      <Text style={s.h2}>Nutrients</Text>
-      {foodKcal > 0 && (
+      {!ahead && <Text style={s.h2}>Nutrients</Text>}
+      {!ahead && foodKcal > 0 && (
         <Text style={[s.dim, { marginBottom: 6 }]}>
           {coverage >= 0.995
             ? 'Every food this day has nutrient data.'
             : `Nutrient data covers ${Math.round(coverage * 100)}% of this day’s calories. Foods you type in by hand count toward calories only, so the real totals are higher.`}
         </Text>
       )}
-      {foodKcal > 0 ? <NutrientBlock totals={totals} goal={goal} split={split} kcal={food} /> : <Text style={s.dim}>Log foods from search to see protein, vitamins and minerals.</Text>}
+      {ahead ? null : foodKcal > 0 ? <NutrientBlock totals={totals} goal={goal} split={split} kcal={food} /> : <Text style={s.dim}>Log foods from search to see protein, vitamins and minerals.</Text>}
     </>
   );
 }
