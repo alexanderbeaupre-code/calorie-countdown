@@ -21,20 +21,11 @@ export function dropTime(above: number | undefined, below: number | undefined, o
 }
 
 /**
- * Apply a drop: the entry takes a time between its new neighbours (lists show newest first), and
- * food dropped on another meal moves to that meal. Food only goes to meals, workouts only to Exercise.
+ * Apply a drop: food dropped on another meal moves to that meal. The log stays in time order,
+ * so the time doesn't change (edit it instead). Workouts aren't dragged.
  */
-export function dropEntry(entries: Entry[], id: string, card: string, index: number): Partial<Pick<Entry, 'at' | 'meal'>> | null {
+export function dropEntry(entries: Entry[], id: string, card: string, _index: number): Partial<Pick<Entry, 'meal'>> | null {
   const e = entries.find((x) => x.id === id);
-  if (!e) return null;
-  const toExercise = card === 'exercise';
-  if (toExercise !== (e.kind === 'exercise')) return null;
-  const list = entries
-    .filter((x) => x.id !== id && (toExercise ? x.kind === 'exercise' : x.kind === 'food' && mealOf(x) === card))
-    .sort((a, b) => b.at - a.at);
-  const moved = !toExercise && mealOf(e) !== card;
-  // dropped back where it was
-  if (!moved && index === list.filter((x) => x.at > e.at).length) return null;
-  const at = dropTime(list[index - 1]?.at, list[index]?.at, e.at);
-  return { at, ...(moved ? { meal: card } : {}) };
+  if (!e || e.kind !== 'food' || card === 'exercise' || mealOf(e) === card) return null;
+  return { meal: card };
 }

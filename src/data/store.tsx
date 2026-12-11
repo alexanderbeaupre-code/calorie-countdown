@@ -121,7 +121,7 @@ async function pull(userId: string): Promise<Saved | null> {
   const [p, e, w, st, bio, nt] = await Promise.all([
     sb.from('profiles').select('*').eq('user_id', userId).maybeSingle(),
     // The API returns at most 1,000 rows per request, so page through everything
-    fetchAll((from, to) => sb.from('entries').select('id,day,kind,kcal,label,logged_at,meal,nutrients,source').eq('user_id', userId).order('id').range(from, to)),
+    fetchAll((from, to) => sb.from('entries').select('id,day,kind,kcal,label,logged_at,meal,nutrients,source,time_set').eq('user_id', userId).order('id').range(from, to)),
     fetchAll((from, to) => sb.from('weigh_ins').select('day,weight_lb,weighed_at').eq('user_id', userId).order('day').range(from, to)),
     fetchAll((from, to) => sb.from('day_status').select('day,status').eq('user_id', userId).order('day').range(from, to)),
     fetchAll((from, to) => sb.from('biometrics').select('id,day,kind,value,value2,measured_at,source').eq('user_id', userId).order('id').range(from, to)),
@@ -132,7 +132,7 @@ async function pull(userId: string): Promise<Saved | null> {
   const days: Days = {};
   const day = (k: string) => (days[k] ??= { entries: [] });
   for (const r of e.data ?? []) {
-    day(r.day).entries.push({ id: r.id, kind: r.kind, kcal: r.kcal, label: r.label, at: new Date(r.logged_at).getTime(), meal: r.meal ?? undefined, nutrients: cleanNutrients(r.nutrients), ...(r.source === 'cronometer' ? { source: 'cronometer' as const } : {}) });
+    day(r.day).entries.push({ id: r.id, kind: r.kind, kcal: r.kcal, label: r.label, at: new Date(r.logged_at).getTime(), meal: r.meal ?? undefined, nutrients: cleanNutrients(r.nutrients), ...(r.source === 'cronometer' ? { source: 'cronometer' as const } : {}), ...(r.time_set ? { timeSet: true } : {}) });
   }
   for (const r of w.data ?? []) {
     day(r.day).weightLb = Number(r.weight_lb);
@@ -159,7 +159,7 @@ async function pull(userId: string): Promise<Saved | null> {
 
 const entryRow = (userId: string, day: string, e: Entry) => ({
   id: e.id, user_id: userId, day, kind: e.kind, kcal: e.kcal, label: e.label, logged_at: new Date(e.at).toISOString(),
-  meal: e.meal ?? null, nutrients: e.nutrients ?? null, source: e.source ?? 'manual',
+  meal: e.meal ?? null, nutrients: e.nutrients ?? null, source: e.source ?? 'manual', time_set: !!e.timeSet,
 });
 
 const bioRow = (userId: string, day: string, r: Reading) => ({
@@ -199,7 +199,7 @@ async function pushAll(userId: string, s: Saved) {
   if (!supabase || !s.profile) return;
   await supabase.from('profiles').upsert({ ...toRow(userId, s.profile, s.mode), favorites: s.favorites, recipes: s.recipes, history: s.history, meals: s.meals });
   const entries = Object.entries(s.days).flatMap(([day, d]) =>
-    d.entries.map((e) => ({ id: e.id, user_id: userId, day, kind: e.kind, kcal: e.kcal, label: e.label, logged_at: new Date(e.at).toISOString(), meal: e.meal ?? null, nutrients: e.nutrients ?? null, source: e.source ?? 'manual' })),
+    d.entries.map((e) => entryRow(userId, day, e)),
   );
   for (let i = 0; i < entries.length; i += 500) {
     const { error } = await supabase.from('entries').upsert(entries.slice(i, i + 500));
@@ -240,7 +240,7 @@ type Store = Omit<Saved, 'profile'> & {
   /** Change burn mode, manual burn, body fat or the meal plan (saved immediately). */
   setPrefs: (patch: Partial<Prefs>) => void;
   /** Change an entry's calories, label or meal. */
-  updateEntry: (day: string, id: string, patch: Partial<Pick<Entry, 'kcal' | 'label' | 'meal' | 'at'>>) => void;
+  updateEntry: (day: string, id: string, patch: Partial<Pick<Entry, 'kcal' | 'label' | 'meal' | 'at' | 'timeSet'>>) => void;
   updateFavorite: (id: string, patch: Partial<Pick<Favorite, 'label' | 'kcal'>>) => void;
   renameRecipe: (id: string, name: string) => void;
   removeRecipeItem: (id: string, index: number) => void;

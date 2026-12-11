@@ -85,6 +85,7 @@ export type Entry = {
   meal?: Meal; // food only
   nutrients?: Nutrients; // amounts for this entry, when the food came from search
   source?: 'cronometer'; // set for entries imported from another app
+  timeSet?: boolean; // the person changed the time by hand (else it's when it was logged)
 };
 
 /** A saved entry the user can log again with one tap. */
