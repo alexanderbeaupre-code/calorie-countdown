@@ -619,7 +619,7 @@ export default function SettingsScreen() {
   }
 
   const plan = p.plan ?? 'goal';
-  const burnWord = store.burn ? { measured: store.burn.measured?.ready ? 'measured' : 'formula for now', formula: 'formula', manual: 'manual' }[store.burn.mode] : 'formula';
+  const burnWord = store.burn ? { measured: store.burn.measured?.ready ? 'measured' : 'formula (measured locked)', formula: 'formula', manual: 'manual' }[store.burn.mode] : 'formula';
   const summary: Record<string, string> = {
     config: `${plan === 'goal' ? `Goal ${p.goalLb} lb` : { cut: 'Cut', bulk: 'Bulk', maintain: 'Maintain' }[plan]} · burn ${fmt(dailyBurn(p))}, ${burnWord}`,
     foods: `${store.favorites.length} favorite${store.favorites.length === 1 ? '' : 's'} · ${store.recipes.length} recipe${store.recipes.length === 1 ? '' : 's'}`,

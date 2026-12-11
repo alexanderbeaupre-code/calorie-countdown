@@ -158,7 +158,7 @@ export function FoodSearch({ meal, day }: { meal: Meal; day?: string }) {
               <Text style={[s.dim, { color: C.coral }]}>Manage</Text>
             </Pressable>
           </View>
-          {!favs.length && !recipes.length && <Text style={s.dim}>Nothing saved yet. Swipe a logged food left (or click ⋯) to favorite it or add it to a recipe.</Text>}
+          {!favs.length && !recipes.length && <Text style={s.dim}>Nothing saved yet. Tap ☆ on a logged food to favorite it, or the bowl on a Report meal to save a recipe.</Text>}
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
             {favs.map((f) => (
               <QuickChip key={f.id} title={`★ ${f.label}`} kcal={f.kcal}

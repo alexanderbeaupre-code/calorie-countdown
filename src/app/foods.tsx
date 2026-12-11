@@ -7,6 +7,7 @@ import type { Favorite, Recipe } from '@/core/clock';
 import { useStore } from '@/data/store';
 import { Button } from '@/ui/Button';
 import { C, F, fmt, s, useThemeMode } from '@/ui/theme';
+import { SoupIcon } from '@/ui/SoupIcon';
 
 const linkBtn = { minHeight: 36, paddingHorizontal: 10, justifyContent: 'center' as const };
 
@@ -61,7 +62,7 @@ function RecipeCard({ r }: { r: Recipe }) {
         </View>
       ) : (
         <View style={[s.row, { justifyContent: 'space-between' }]}>
-          <Text style={{ fontFamily: F.digits, fontSize: 17, color: C.ink, flex: 1 }}>{r.name}</Text>
+          <View style={[s.row, { flex: 1, gap: 8 }]}><SoupIcon on /><Text style={{ fontFamily: F.digits, fontSize: 17, color: C.ink, flex: 1 }}>{r.name}</Text></View>
           <Text style={[s.dim, { color: C.coral }]}>+{fmt(r.items.reduce((a, i) => a + i.kcal, 0))}</Text>
         </View>
       )}
@@ -102,7 +103,7 @@ export default function FoodsScreen() {
           </Pressable>
           <Text style={s.h1}>My foods</Text>
         </View>
-        <Text style={s.dim}>Favorites and recipes show under ★ Saved next to food search. Tap ⋯ on any logged item to favorite it or add it to a recipe.</Text>
+        <Text style={s.dim}>Favorites and recipes show under ★ Saved next to food search. Tap ☆ on a logged item to favorite it, or the bowl on a Report meal to save it as a recipe.</Text>
         <Text style={s.h2}>Favorite foods</Text>
         {foods.length ? foods.map((f) => <FavoriteRow key={f.id} f={f} />) : <Text style={s.dim}>None yet.</Text>}
         <Text style={s.h2}>Recipes</Text>

@@ -28,7 +28,7 @@ export function Notes({ day, log, compact }: { day: string; log: DayLog | undefi
 
   const keys = pillList(rawProfile?.pills?.note, DEFAULT_NOTE_PILLS, rawProfile?.notePills ?? []);
   const setPills = (note: string[]) => setPrefs({ pills: { ...(rawProfile?.pills ?? {}), note } });
-  const notes = [...(log?.notes ?? [])].sort((a, b) => b.at - a.at);
+  const notes = [...(log?.notes ?? [])].sort((a, b) => a.at - b.at);
   const latest = (k: string) => {
     const n = notes.find((x) => x.kind === k);
     if (!n) return '—';
@@ -128,7 +128,7 @@ export function Notes({ day, log, compact }: { day: string; log: DayLog | undefi
 /** The day's notes, newest first, each with a remove button. */
 export function NoteRows({ day, log }: { day: string; log: DayLog | undefined }) {
   const { removeNote, editNote } = useStore();
-  const notes = [...(log?.notes ?? [])].sort((a, b) => b.at - a.at);
+  const notes = [...(log?.notes ?? [])].sort((a, b) => a.at - b.at);
   if (!notes.length) return null;
   return (
     <View style={{ backgroundColor: C.bg, borderRadius: 12, overflow: 'hidden', marginTop: 8 }}>

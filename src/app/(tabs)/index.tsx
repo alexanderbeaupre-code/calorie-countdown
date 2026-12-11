@@ -81,7 +81,7 @@ function dayStartAt(p: Profile, now: Date) {
 }
 
 /** Label for the burn stat: where today's burn comes from. */
-const burnLabel = (b: BurnModel | null) => !b ? 'daily burn' : b.mode === 'formula' ? 'formula burn' : b.mode === 'manual' ? 'your set burn' : b.measured?.ready ? 'measured burn' : 'burn (formula for now)';
+const burnLabel = (b: BurnModel | null) => !b ? 'daily burn' : b.mode === 'formula' ? 'formula burn' : b.mode === 'manual' ? 'your set burn' : b.measured?.ready ? 'measured burn' : 'formula burn · measured locked';
 
 function Clock({ profile: base, days, mode, burn }: { profile: Profile; days: Days; mode: ClockMode; burn: BurnModel | null }) {
   const now = useNow(20);

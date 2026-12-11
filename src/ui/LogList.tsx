@@ -96,11 +96,11 @@ function EntryEditor({ day, entry, onDone }: { day: string; entry: Entry; onDone
  * plain menu under it (Edit, Favorite, Remove). `below` shows editors under the row.
  */
 /** A plain star button: ☆ off, ★ on. Used for favorites and, on Report meal cards, saving the meal as a recipe. */
-export function StarButton({ on, onPress, label }: { on: boolean; onPress: () => void; label: string }) {
+export function StarButton({ on, onPress, label, icon }: { on: boolean; onPress: () => void; label: string; icon?: React.ReactNode }) {
   return (
     <Pressable onPress={onPress} accessibilityRole="button" accessibilityState={{ selected: on }} accessibilityLabel={label} hitSlop={6}
       style={(st) => ({ width: 32, height: 32, borderRadius: 8, alignItems: 'center', justifyContent: 'center', backgroundColor: hov(st) ? C.track : 'transparent' })}>
-      <Text style={{ color: on ? C.ink : C.dim, fontSize: 17, lineHeight: 20 }}>{on ? '★' : '☆'}</Text>
+      {icon ?? <Text style={{ color: on ? C.ink : C.dim, fontSize: 17, lineHeight: 20 }}>{on ? '★' : '☆'}</Text>}
     </Pressable>
   );
 }
@@ -188,7 +188,7 @@ type GroupKey = 'food' | 'exercise' | 'all';
 export function LogList({ day, entries, show = 'all', meal, empty }: { day: string; entries: Entry[]; show?: GroupKey; meal?: Meal; empty?: string }) {
   const { meals } = useStore();
   const dz = useDrag();
-  const items = [...entries].sort((a, b) => b.at - a.at);
+  const items = [...entries].sort((a, b) => a.at - b.at);
   if (meal) {
     const mine = items.filter((e) => e.kind === 'food' && mealOf(e) === meal);
     if (!mine.length) return empty ? <Text style={[s.dim, { marginTop: 10 }]}>{empty}</Text> : null;

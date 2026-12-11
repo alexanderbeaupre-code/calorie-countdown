@@ -22,6 +22,7 @@ import { BioRows, Biometrics } from '@/ui/Biometrics';
 import { NoteRows, Notes } from '@/ui/Notes';
 import { FoodSearch } from '@/ui/FoodSearch';
 import { EntryRow, StarButton } from '@/ui/LogList';
+import { SoupIcon } from '@/ui/SoupIcon';
 import { NutrientBlock } from '@/ui/NutrientBlock';
 import { TrendExplainer } from '@/ui/TrendExplainer';
 import { C, F, fmt, hov, s, useThemeMode } from '@/ui/theme';
@@ -52,7 +53,7 @@ function DayLogCards({ day }: { day: string }) {
   const sig = (xs: { label: string; kcal: number }[]) => xs.map((x) => `${x.label}|${x.kcal}`).sort().join('~');
   const recipeFor = (es: Entry[]) => { const k = sig(es.map((e) => ({ label: e.label || 'Food', kcal: e.kcal }))); return recipes.find((r) => sig(r.items) === k); };
   const dz = useDrag();
-  const items = [...(days[day]?.entries ?? [])].sort((a, b) => b.at - a.at);
+  const items = [...(days[day]?.entries ?? [])].sort((a, b) => a.at - b.at);
   // the meal plan's meals in time order (set in Settings, Your meals), plus any other meal with food that day
   const ids = mealPills(mealPlanOf(rawProfile, meals), mealTotals(days[day])).map((m) => m.key);
   for (const e of items) if (e.kind === 'food' && !ids.includes(mealOf(e))) ids.push(mealOf(e));
@@ -74,7 +75,7 @@ function DayLogCards({ day }: { day: string }) {
                   {g.items.length > 0 && <Text style={{ fontFamily: F.digits, fontSize: 16, color: g.color }}>{g.sign}{fmt(total)}</Text>}
                   {g.key !== 'exercise' && g.items.length > 0 && (() => {
                     const r = recipeFor(g.items);
-                    return <StarButton on={!!r} label={r ? `Remove ${g.title} recipe` : `Save ${g.title} as a recipe`}
+                    return <StarButton on={!!r} icon={<SoupIcon on={!!r} />} label={r ? `Remove ${g.title} recipe` : `Save ${g.title} as a recipe`}
                       onPress={() => {
                         if (r) { removeRecipe(r.id); setSaved({ key: g.key, msg: `Removed recipe “${r.name}”.` }); return; }
                         const name = `${g.title}, ${shortDate(day)}`;
