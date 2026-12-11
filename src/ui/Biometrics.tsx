@@ -67,7 +67,7 @@ export function Biometrics({ day, today, compact }: { day: string; today: DayLog
       )}
       <PillTabs pills={pills} value={open ? kind : null} onChange={(k) => { if (open && k === kind) setOpen(false); else choose(k as BioDef['kind']); setAdding(false); }} color={C.blue} soft={C.blueSoft}
         onAdd={others.length ? () => setAdding(!adding) : undefined} adding={adding}
-        removable={keys} onRemove={(k) => setPills(keys.filter((x) => x !== k))} onReorder={setPills} />
+        removable={keys} onRemove={(k) => { setPills(keys.filter((x) => x !== k)); if (k === kind) setOpen(false); }} onReorder={setPills} />
       {adding && (
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, backgroundColor: C.field, borderRadius: 12, padding: 10, marginTop: 8 }}>
           {others.map((b) => (

@@ -65,7 +65,7 @@ export function Notes({ day, log, compact }: { day: string; log: DayLog | undefi
         </View>
       )}
       <PillTabs pills={pills} value={open ? kind : null} onChange={(k) => (open && k === kind ? (setOpen(false), setAdding(false)) : choose(k))} color={C.yellow} soft={C.yellowSoft} onAdd={() => setAdding(!adding)} adding={adding}
-        removable={keys} onRemove={(k) => setPills(keys.filter((x) => x !== k))} onReorder={setPills} />
+        removable={keys} onRemove={(k) => { setPills(keys.filter((x) => x !== k)); if (k === kind) setOpen(false); }} onReorder={setPills} />
       {adding && (
         <View style={{ backgroundColor: C.field, borderRadius: 12, padding: 10, marginTop: 8, gap: 8 }}>
           <View style={s.row}>
