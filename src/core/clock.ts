@@ -38,6 +38,8 @@ export type Profile = {
   mealPlan?: Partial<Record<string, { at: number; kcal: number }>> | null;
   /** Finished or replaced cuts and bulks, for the Cut and Bulk reports. */
   pastPhases?: Phase[];
+  /** Meals closed on `day` (Next meal clock): their leftover or overage moves to the meals still ahead. */
+  closedMeals?: { day: string; keys: string[] } | null;
 };
 export type BurnMode = 'measured' | 'formula' | 'manual';
 

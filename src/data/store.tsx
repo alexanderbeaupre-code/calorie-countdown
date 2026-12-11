@@ -75,8 +75,8 @@ type ProfileRow = {
   prefs?: Prefs | null;
 };
 /** Settings kept in the profiles.prefs jsonb column. */
-type Prefs = Pick<Profile, 'burnMode' | 'manualBurn' | 'bodyFat' | 'mealPlan' | 'pastPhases'>;
-const prefsOf = (p: Profile): Prefs => ({ burnMode: p.burnMode, manualBurn: p.manualBurn ?? null, bodyFat: p.bodyFat ?? null, mealPlan: p.mealPlan ?? null, pastPhases: p.pastPhases ?? [] });
+type Prefs = Pick<Profile, 'burnMode' | 'manualBurn' | 'bodyFat' | 'mealPlan' | 'pastPhases' | 'closedMeals'>;
+const prefsOf = (p: Profile): Prefs => ({ burnMode: p.burnMode, manualBurn: p.manualBurn ?? null, bodyFat: p.bodyFat ?? null, mealPlan: p.mealPlan ?? null, pastPhases: p.pastPhases ?? [], closedMeals: p.closedMeals ?? null });
 const toRow = (userId: string, p: Profile, mode: ClockMode): ProfileRow => ({
   user_id: userId, weight_lb: p.weightLb, goal_lb: p.goalLb, height_in: p.heightIn, age: p.age, sex: p.sex,
   activity: p.activity, deficit_target: p.deficitTarget, burn_override: p.burnOverride, clock_mode: mode,
@@ -92,6 +92,7 @@ const fromRow = (r: ProfileRow): Profile => ({
   ...(r.prefs?.burnMode ? { burnMode: r.prefs.burnMode } : {}),
   manualBurn: r.prefs?.manualBurn ?? null, bodyFat: r.prefs?.bodyFat ?? null, mealPlan: r.prefs?.mealPlan ?? null,
   pastPhases: Array.isArray(r.prefs?.pastPhases) ? r.prefs!.pastPhases : [],
+  closedMeals: r.prefs?.closedMeals ?? null,
 });
 
 const PAGE = 1000;
@@ -384,7 +385,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         const p: Profile = {
           ...draft,
           burnMode: cur?.burnMode ?? draft.burnMode, manualBurn: cur?.manualBurn ?? draft.manualBurn ?? null, mealPlan: cur?.mealPlan ?? draft.mealPlan ?? null,
-          pastPhases: cur?.pastPhases ?? draft.pastPhases ?? [], bodyFat: draft.bodyFat ?? null,
+          pastPhases: cur?.pastPhases ?? draft.pastPhases ?? [], bodyFat: draft.bodyFat ?? null, closedMeals: cur?.closedMeals ?? null,
         };
         setState((s) => {
           const d = s.days[k] ?? { entries: [] };
