@@ -3,6 +3,7 @@ import { Pressable, Text, TextInput, View } from 'react-native';
 
 import { BIOMETRICS, bioDef, DEFAULT_BIO_PILLS, formatReading, searchBiometrics, validReading, type BioDef } from '@/core/biometrics';
 import type { DayLog } from '@/core/clock';
+import { pillList } from '@/core/pills';
 import { useStore } from '@/data/store';
 
 import { Button } from './Button';
@@ -44,8 +45,8 @@ export function Biometrics({ day, today, compact }: { day: string; today: DayLog
   const choose = (k: BioDef['kind']) => { setKind(k); setNote(''); setV(''); setV2(''); setQ(''); };
   const results = q.trim() ? searchBiometrics(q.trim()) : [];
   // favorite pills: weight, body fat and sleep, plus any you add
-  const mine = (rawProfile?.bioPills ?? []).filter((k) => BIOMETRICS.some((b) => b.kind === k) && !DEFAULT_BIO_PILLS.includes(k as BioDef['kind']));
-  const keys: string[] = [...DEFAULT_BIO_PILLS, ...mine];
+  const keys = pillList(rawProfile?.pills?.bio, DEFAULT_BIO_PILLS, rawProfile?.bioPills ?? [], (k) => BIOMETRICS.some((b) => b.kind === k));
+  const setPills = (bio: string[]) => setPrefs({ pills: { ...(rawProfile?.pills ?? {}), bio } });
   const others = BIOMETRICS.filter((b) => !keys.includes(b.kind));
   const latest = (k: string) => {
     if (k === 'weight') return today?.weightLb ? `${today.weightLb} lb` : '—';
@@ -63,11 +64,11 @@ export function Biometrics({ day, today, compact }: { day: string; today: DayLog
       )}
       <PillTabs pills={pills} value={kind} onChange={(k) => { choose(k as BioDef['kind']); setAdding(false); }} color={C.blue} soft={C.blueSoft}
         onAdd={others.length ? () => setAdding(!adding) : undefined} adding={adding}
-        removable={mine} onRemove={(k) => { setPrefs({ bioPills: mine.filter((x) => x !== k) }); if (k === kind) choose('weight'); }} />
+        removable={keys} onRemove={(k) => setPills(keys.filter((x) => x !== k))} onReorder={setPills} />
       {adding && (
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, backgroundColor: C.field, borderRadius: 12, padding: 10, marginTop: 8 }}>
           {others.map((b) => (
-            <Pressable key={b.kind} onPress={() => { setPrefs({ bioPills: [...mine, b.kind] }); choose(b.kind); setAdding(false); }} accessibilityRole="button" accessibilityLabel={`Add ${b.label} to favorites`}
+            <Pressable key={b.kind} onPress={() => { setPills([...keys, b.kind]); choose(b.kind); setAdding(false); }} accessibilityRole="button" accessibilityLabel={`Add ${b.label} to favorites`}
               style={(st) => ({ borderWidth: 1, borderColor: hov(st) ? C.blue : C.line, borderRadius: 10, paddingHorizontal: 10, minHeight: 36, justifyContent: 'center' })}>
               <Text style={{ color: C.ink, fontSize: 14 }}>+ {b.label}</Text>
             </Pressable>

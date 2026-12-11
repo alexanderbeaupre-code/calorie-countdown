@@ -46,3 +46,30 @@ test('after closing breakfast under plan, lunch is ready early at its planned si
   const readyMin = new Date(e.ready!).getHours() * 60 + new Date(e.ready!).getMinutes();
   assert.ok(readyMin > 480 && readyMin < 750, `ready at ${readyMin}`);
 });
+
+test('a workout grows the meals still ahead, in proportion to their sizes', async () => {
+  const { shareWorkouts } = await import('../src/core/mealplan.ts');
+  // at 10:00 breakfast (8:00) is logged; lunch 550, snack 200, dinner 650 are ahead (1400); 280 from a run
+  const ms = plan({}).map((m) => (m.key === 'breakfast' ? { ...m, logged: 400 } : m));
+  const out = shareWorkouts(ms, 280, 600 * 60_000);
+  assert.deepEqual(sizes(out), [400, 660, 240, 780]);
+  assert.equal(Math.round(out[1].boost!), 110);
+});
+
+test('your own meals join the plan in time order, and skipped meals are not pills', async () => {
+  const { mealPlanOf, mealPills, planMealAt } = await import('../src/core/mealplan.ts');
+  const plan = mealPlanOf({ mealPlan: { snack: { at: 930, kcal: 0 }, dessert: { at: 1230, kcal: 200 } } }, [{ value: 'dessert', label: 'Dessert' }]);
+  assert.deepEqual(mealPills(plan).map((m) => m.key), ['breakfast', 'lunch', 'dinner', 'dessert']);
+  assert.deepEqual(mealPills(plan, { snack: 120 }).map((m) => m.key), ['breakfast', 'lunch', 'snack', 'dinner', 'dessert']);
+  assert.equal(planMealAt(plan, new Date(2026, 11, 11, 12, 0)), 'lunch');
+  assert.equal(planMealAt(plan, new Date(2026, 11, 11, 6, 0)), 'breakfast');
+});
+
+test('pill lists keep your order, and start from the defaults plus older extras', async () => {
+  const { pillList, movePill } = await import('../src/core/pills.ts');
+  assert.deepEqual(pillList(undefined, ['walk', 'run', 'cycle'], ['swim']), ['walk', 'run', 'cycle', 'swim']);
+  assert.deepEqual(pillList(['run'], ['walk', 'run', 'cycle'], ['swim']), ['run']);
+  assert.deepEqual(pillList([], ['walk']), []);
+  assert.deepEqual(movePill(['a', 'b', 'c', 'd'], 0, 2), ['b', 'c', 'a', 'd']);
+  assert.deepEqual(movePill(['a', 'b', 'c', 'd'], 3, 0), ['d', 'a', 'b', 'c']);
+});

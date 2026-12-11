@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Pressable, Text, TextInput, View } from 'react-native';
 
 import type { DayLog } from '@/core/clock';
+import { pillList } from '@/core/pills';
 import { cleanNoteKind, DEFAULT_NOTE_PILLS, formatNote, NOTE_IDEAS, noteDef, ratingWord, validNote } from '@/core/notes';
 import { useStore } from '@/data/store';
 
@@ -22,8 +23,8 @@ export function Notes({ day, log, compact }: { day: string; log: DayLog | undefi
   const [msg, setMsg] = useState('');
   const def = noteDef(kind);
 
-  const mine = (rawProfile?.notePills ?? []).filter((k) => !DEFAULT_NOTE_PILLS.includes(k));
-  const keys = [...DEFAULT_NOTE_PILLS, ...mine];
+  const keys = pillList(rawProfile?.pills?.note, DEFAULT_NOTE_PILLS, rawProfile?.notePills ?? []);
+  const setPills = (note: string[]) => setPrefs({ pills: { ...(rawProfile?.pills ?? {}), note } });
   const notes = [...(log?.notes ?? [])].sort((a, b) => b.at - a.at);
   const latest = (k: string) => {
     const n = notes.find((x) => x.kind === k);
@@ -36,7 +37,7 @@ export function Notes({ day, log, compact }: { day: string; log: DayLog | undefi
     const k = cleanNoteKind(raw);
     if (!k) return;
     const same = keys.find((x) => noteDef(x).label.toLowerCase() === k.toLowerCase());
-    if (!same) setPrefs({ notePills: [...mine, k] });
+    if (!same) setPills([...keys, k]);
     setName('');
     choose(same ?? k);
   };
@@ -61,7 +62,7 @@ export function Notes({ day, log, compact }: { day: string; log: DayLog | undefi
         </View>
       )}
       <PillTabs pills={pills} value={kind} onChange={choose} color={C.yellow} soft={C.yellowSoft} onAdd={() => setAdding(!adding)} adding={adding}
-        removable={mine} onRemove={(k) => { setPrefs({ notePills: mine.filter((x) => x !== k) }); if (k === kind) choose('note'); }} />
+        removable={keys} onRemove={(k) => setPills(keys.filter((x) => x !== k))} onReorder={setPills} />
       {adding && (
         <View style={{ backgroundColor: C.field, borderRadius: 12, padding: 10, marginTop: 8, gap: 8 }}>
           <View style={s.row}>

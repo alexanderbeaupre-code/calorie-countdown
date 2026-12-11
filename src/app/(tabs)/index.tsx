@@ -8,7 +8,7 @@ import {
   overallClock, parseKey, todayClock, todayKey, trendWeights, type DayLog, type Days, type Meal, type Profile,
 } from '@/core/clock';
 import { activePlan, planTargets, type PhaseProgress } from '@/core/plan';
-import { closedOn, mealPlanOf, nextMeal, type PlannedMeal } from '@/core/mealplan';
+import { closedOn, mealPlanOf, nextMeal, planMealAt, type PlannedMeal } from '@/core/mealplan';
 import type { BurnModel } from '@/core/burn';
 import type { ClockMode } from '@/data/store';
 import { useStore } from '@/data/store';
@@ -171,7 +171,7 @@ function Clock({ profile: base, days, mode, burn }: { profile: Profile; days: Da
 /** Next meal: calories until the next meal is earned, counting down live like the day clock. */
 /** Close a meal: what's left of it (or what went over) moves to the meals still ahead today. */
 function CloseMeal({ meals, profile, day, todayK, now }: { meals: PlannedMeal[]; profile: Profile; day: DayLog | undefined; todayK: string; now: Date }) {
-  const { rawProfile, setPrefs } = useStore();
+  const { rawProfile, setPrefs, meals: custom } = useStore();
   const closed = rawProfile ? closedOn(rawProfile, todayK) : [];
   const t = now.getTime();
   // the latest meal whose time has come or that has food logged
@@ -193,7 +193,7 @@ function CloseMeal({ meals, profile, day, todayK, now }: { meals: PlannedMeal[];
           ? `Done with ${cand.label.toLowerCase()}? The ${fmt(diff)} you didn’t eat moves to ${names}.`
           : `Done with ${cand.label.toLowerCase()}? You went ${fmt(-diff)} over, so ${names} get smaller to match.`;
     // what the next meal becomes once this one is closed
-    const pv = nextMeal(mealPlanOf(profile), profile, day, now, [...closed, cand.key]);
+    const pv = nextMeal(mealPlanOf(profile, custom), profile, day, now, [...closed, cand.key]);
     if (pv.next && ahead.length && Math.abs(diff) >= 10) {
       const soon = pv.value <= 0 ? 'ready now' : pv.ready ? `ready at ${clockTime(new Date(pv.ready))}` : '';
       note += pv.full - pv.want >= 10
@@ -219,7 +219,8 @@ function CloseMeal({ meals, profile, day, todayK, now }: { meals: PlannedMeal[];
 }
 
 function MealView({ profile, days, todayK, now }: { profile: Profile; days: Days; todayK: string; now: Date }) {
-  const e = nextMeal(mealPlanOf(profile), profile, days[todayK], now, closedOn(profile, todayK));
+  const { meals: custom } = useStore();
+  const e = nextMeal(mealPlanOf(profile, custom), profile, days[todayK], now, closedOn(profile, todayK));
   if (!e.meals.length) {
     return (
       <>
@@ -253,12 +254,21 @@ function MealView({ profile, days, todayK, now }: { profile: Profile; days: Days
   const why = late
     ? e.avail <= -25 ? ` You’re ${fmt(-e.avail)} ahead of pace, so it’s later than planned.` : ' That’s later than planned.'
     : early && savedAt ? ` Earlier than planned, thanks to what you saved at ${savedAt}.` : '';
+  const planned = clockTime(new Date(e.next.t));
+  const plannedNote = Math.abs(now.getTime() - e.next.t) > 5 * 60_000 ? ` (planned ${planned})` : '';
+  // workouts add to the meals still ahead: say how much went to this meal and to the rest of the day
+  const boost = Math.round(e.next.boost ?? 0);
+  const others = e.boosted.filter((m) => m.key !== e.next!.key);
+  const parts = [...(boost >= 1 ? [`${fmt(boost)} here`] : []), ...others.map((m) => `${fmt(m.boost ?? 0)} to ${m.label.toLowerCase()}`)];
+  const workout = e.moved > 0 && parts.length
+    ? ` Your workout added ${parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}` : parts[0]}.`
+    : '';
   const text = isReady
     ? e.avail >= e.full
-      ? `${n} is ready: eat about ${fmt(e.full)}${e.avail - e.full >= 25 ? `, plus ${fmt(e.avail - e.full)} banked` : ''}.`
-      : `${n} is ready: ${fmt(e.avail)} now${growTo}.`
+      ? `${n} is ready${plannedNote}: eat about ${fmt(e.full)}${e.avail - e.full >= 25 ? `, plus ${fmt(e.avail - e.full)} banked` : ''}.${workout}`
+      : `${n} is ready${plannedNote}: ${fmt(e.avail)} now${growTo}.${workout}`
     : e.ready
-      ? `${n} ready at ${clockTime(new Date(e.ready))} (${fmt(e.want)})${growTo}.${why}${e.moved > 0 ? ` Your workouts moved it up by ${fmt(e.moved)}.` : ''}`
+      ? `${n} ready at ${clockTime(new Date(e.ready))}${e.ready < e.next.t - 5 * 60_000 || e.ready > e.next.t + 60_000 ? `, planned ${planned}` : ''} (${fmt(e.want)})${growTo}.${why}${workout}`
       : `${n} won’t be fully earned today. You have ${fmt(Math.max(0, e.avail))} earned to eat now.`;
   return (
     <>
@@ -349,8 +359,8 @@ function Bar({ frac, color }: { frac: number; color: string }) {
 
 export default function ClockScreen() {
   useThemeMode(); // re-render on light/dark switch
-  const { profile, days, mode, setMode, meals, setDayStatus, burn } = useStore();
-  const [meal, setMeal] = useState<Meal>(() => mealForTime(new Date()));
+  const { profile, rawProfile, days, mode, setMode, meals, setDayStatus, burn } = useStore();
+  const [meal, setMeal] = useState<Meal>(() => planMealAt(mealPlanOf(rawProfile, meals), new Date()));
   const todayK = todayKey(profile);
   const today = days[todayK];
 
