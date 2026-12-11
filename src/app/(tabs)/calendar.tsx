@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { router } from 'expo-router';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -79,17 +80,23 @@ export default function CalendarScreen() {
   const isToday = sel === todayK;
   const pSel = pOn(sel);
   const lv = isToday ? todayClock(pSel, d, now).value : endOfDayLogged(pSel, d);
-  const rows: [string, string][] = [
+  // [label, value, value colour]; a null row is a thin gap between groups
+  type Row = [string, string, string] | null;
+  const rows: Row[] = [
     [
       activePlan(profile, sel) === 'cut' ? 'Cut target that day' : activePlan(profile, sel) === 'bulk' ? 'Surplus target that day' : 'Deficit target',
-      pSel.deficitTarget ? fmt(Math.abs(pSel.deficitTarget)) : 'maintain',
+      pSel.deficitTarget ? fmt(Math.abs(pSel.deficitTarget)) : 'maintain', C.ink,
     ],
-    [isToday ? 'Burn' : 'Burn that day', fmt(dailyBurn(pSel))],
+    [isToday ? 'Burn' : 'Burn that day', fmt(dailyBurn(pSel)), C.ink],
+    null,
     ...(hasFood(d)
-      ? ([...allMeals(meals), { value: WILD, label: WILD_LABEL }].map((m) => [m.label, mealTotals(d)[m.value] ?? 0]).filter(([, v]) => (v as number) > 0).map(([l, v]) => [l as string, fmt(v as number)]) as [string, string][])
+      ? [...allMeals(meals), { value: WILD, label: WILD_LABEL }]
+          .map((m) => [m.label, mealTotals(d)[m.value] ?? 0] as const)
+          .filter(([, v]) => v > 0)
+          .map(([l, v]): Row => [l, `+${fmt(v)}`, C.coral])
       : []),
-    ['Eaten', hasFood(d) ? fmt(eaten(d)) : 'not logged'],
-    ['Exercise', fmt(exercised(d))],
+    ['Eaten', hasFood(d) ? `+${fmt(eaten(d))}` : 'not logged', hasFood(d) ? C.coral : C.dim],
+    ['Exercise', exercised(d) ? `−${fmt(exercised(d))}` : '0', C.glow],
   ];
   const tgt = pSel.deficitTarget;
   const describe = (v: number) => {
@@ -97,11 +104,14 @@ export default function CalendarScreen() {
     const vsGoal = tgt > 0 ? (v <= 0 ? `${fmt(-v)} past goal` : `${fmt(v)} from goal`) : tgt < 0 ? (v >= 0 ? `${fmt(v)} past goal` : `${fmt(-v)} short of goal`) : '';
     return `${n <= 0 ? `${fmt(-n)} deficit` : `${fmt(n)} surplus`}${vsGoal ? ` · ${vsGoal}` : ''}`;
   };
-  if (lv != null) rows.push([isToday ? 'So far today' : 'As logged', describe(lv)]);
-  if (d?.weightLb) rows.push(['Weigh-in', `${d.weightLb} lb`]);
-  for (const r of [...(d?.bio ?? [])].sort((x, y) => x.at - y.at)) rows.push([bioDef(r.kind).label, formatReading(r)]);
-  for (const n of [...(d?.notes ?? [])].sort((x, y) => x.at - y.at)) rows.push([noteDef(n.kind).label, formatNote(n)]);
-  if (burn?.unlocked && trend[sel] != null) rows.push(['Trend weight', `${trend[sel].toFixed(1)} lb`]);
+  if (lv != null) rows.push([isToday ? 'So far today' : 'As logged', describe(lv), tone(lv, tgt).fg]);
+  const body: Row[] = [];
+  if (d?.weightLb) body.push(['Weight', `${d.weightLb} lb`, C.blue]);
+  for (const r of [...(d?.bio ?? [])].sort((x, y) => x.at - y.at)) body.push([bioDef(r.kind).label, formatReading(r), C.blue]);
+  if (burn?.unlocked && trend[sel] != null) body.push(['Trend weight', `${trend[sel].toFixed(1)} lb`, C.blue]);
+  if (body.length) rows.push(null, ...body);
+  const notesRows: Row[] = [...(d?.notes ?? [])].sort((x, y) => x.at - y.at).map((n) => [noteDef(n.kind).label, formatNote(n), C.yellow]);
+  if (notesRows.length) rows.push(null, ...notesRows);
   let note = '';
   if (!isToday && sel < todayK && !hasFood(d))
     note = d?.status === 'fast' ? 'Marked as a fast: nothing eaten, so the whole day’s burn counts.' : d?.status === 'skip' ? 'Left out: this day isn’t counted.' : 'Nothing logged, so this day counts as maintenance. Mark it below if that’s not right.';
@@ -180,15 +190,21 @@ export default function CalendarScreen() {
             </>
           ) : (
             <>
-              {rows.map(([a, b], i) => (
-                <View key={`${a}${i}`} style={[s.row, { justifyContent: 'space-between', paddingVertical: 5, borderBottomWidth: 1, borderBottomColor: C.line }]}>
-                  <Text style={s.body}>{a}</Text>
-                  <Text style={[s.body, { fontVariant: ['tabular-nums'], flexShrink: 1, textAlign: 'right', marginLeft: 12 }]}>{b}</Text>
+              {rows.map((row, i) => row == null ? <View key={`gap${i}`} style={{ height: 10 }} /> : (
+                <View key={`${row[0]}${i}`} style={[s.row, { justifyContent: 'space-between', paddingVertical: 5, borderBottomWidth: 1, borderBottomColor: C.line }]}>
+                  <Text style={s.body}>{row[0]}</Text>
+                  <Text style={[s.body, { color: row[2], fontVariant: ['tabular-nums'], flexShrink: 1, textAlign: 'right', marginLeft: 12 }]}>{row[1]}</Text>
                 </View>
               ))}
               {!!note && <Text style={[s.dim, { marginTop: 8 }]}>{note}</Text>}
               {dayChoice}
             </>
+          )}
+          {sel <= todayK && (
+            <View style={{ marginTop: 10 }}>
+              <Button label="Open in Report" primary onPress={() => router.navigate({ pathname: '/report', params: { day: sel, t: String(Date.now()) } })}
+                accessibilityLabel={`Open ${sel} in Report`} />
+            </View>
           )}
           {sel <= todayK && rawProfile?.wentWild !== false && (
             <View style={{ marginTop: 10 }}>

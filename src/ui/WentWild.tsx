@@ -2,8 +2,8 @@
  * Went wild: describe a day or night you couldn't track, get an itemized AI estimate, tweak it, log it
  * as food under the "Went wild" category for that day.
  */
-import { useState } from 'react';
-import { Pressable, Text, TextInput, View } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { Animated, Easing, Pressable, Text, TextInput, View } from 'react-native';
 
 import { cleanEstimate, WILD, WILD_MAX_TEXT, wildTotal, type WildEstimate, type WildItem } from '@/core/wild';
 import { useStore } from '@/data/store';
@@ -12,6 +12,40 @@ import { supabase } from '@/lib/supabase';
 import { Button } from './Button';
 import { Notice } from './Notice';
 import { C, fmt, s } from './theme';
+
+const LINES = [
+  'You’re allowed to have fun sometimes.',
+  'Counting the wings so you don’t have to…',
+  'One night doesn’t undo a week. Promise.',
+  'Asking the bartender for the receipts…',
+  'Converting regret into calories…',
+  'Tomorrow’s clock starts fresh.',
+  'Estimating generously. Beer is sneaky.',
+  'No judgment. Just math.',
+  'Remembering the 1am pizza for you…',
+  'Honest numbers beat a blank day.',
+];
+
+/** An indeterminate bar with a rotating light-hearted line, shown while the estimate runs. */
+function Loading() {
+  const x = useRef(new Animated.Value(0)).current;
+  const [i, setI] = useState(() => Math.floor(Math.random() * LINES.length));
+  useEffect(() => {
+    const a = Animated.loop(Animated.timing(x, { toValue: 1, duration: 1200, easing: Easing.inOut(Easing.ease), useNativeDriver: false }));
+    a.start();
+    const t = setInterval(() => setI((n) => (n + 1) % LINES.length), 2400);
+    return () => { a.stop(); clearInterval(t); };
+  }, [x]);
+  const left = x.interpolate({ inputRange: [0, 1], outputRange: ['-40%', '100%'] });
+  return (
+    <View style={{ gap: 8, paddingVertical: 4 }} accessibilityLiveRegion="polite" accessibilityLabel="Estimating">
+      <View style={{ height: 6, borderRadius: 3, backgroundColor: C.track, overflow: 'hidden' }}>
+        <Animated.View style={{ position: 'absolute', top: 0, bottom: 0, width: '40%', left, borderRadius: 3, backgroundColor: C.coral }} />
+      </View>
+      <Text style={[s.dim, { color: C.ink }]}>{LINES[i]}</Text>
+    </View>
+  );
+}
 
 async function estimate(text: string): Promise<WildEstimate> {
   const token = (await supabase?.auth.getSession())?.data.session?.access_token;
@@ -64,11 +98,11 @@ export function WentWild({ day, onDone }: { day: string; onDone?: (msg: string) 
       {!est && (
         <View style={{ backgroundColor: C.field, borderRadius: 12, padding: 10, gap: 8, marginTop: 8 }}>
           <Text style={s.dim}>What happened? List what you ate and drank, roughly how much, and where.</Text>
-          <TextInput value={text} onChangeText={(t) => { setText(t); setErr(''); }} multiline maxLength={WILD_MAX_TEXT} placeholderTextColor={C.dim}
+          <TextInput value={text} editable={!busy} onChangeText={(t) => { setText(t); setErr(''); }} multiline maxLength={WILD_MAX_TEXT} placeholderTextColor={C.dim}
             placeholder="e.g. Steakhouse: bread, ribeye, fries, 2 old fashioneds. Then 4 beers at a bar and a slice of pizza at 1am."
             accessibilityLabel="What happened" style={[s.input, { minHeight: 96, textAlignVertical: 'top', paddingTop: 10 }]} />
           {!!err && <Text style={[s.dim, { color: C.coral }]}>{err}</Text>}
-          <Button label={busy ? 'Estimating…' : 'Estimate'} primary tone="food" disabled={busy || !text.trim()} onPress={run} />
+          {busy ? <Loading /> : <Button label="Estimate" primary tone="food" disabled={!text.trim()} onPress={run} />}
         </View>
       )}
       {est && (
