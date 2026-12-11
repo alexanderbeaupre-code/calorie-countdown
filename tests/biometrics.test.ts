@@ -16,3 +16,15 @@ test('readings outside a sane range are refused', () => {
   assert.equal(validReading('blood_pressure', 120, 80), true);
   assert.equal(validReading('weight', 165), true);
 });
+
+test('exercise search, calories and the three quick picks', async () => {
+  const { searchExercises, exerciseKcal, topThree, exerciseOf } = await import('../src/core/exercises.ts');
+  assert.equal(searchExercises('jog')[0].key, 'run');
+  assert.equal(searchExercises('bike')[0].key, 'cycle');
+  assert.equal(exerciseKcal(3.5, 30, 165), 94); // walking 3 mph, 30 min, 165 lb: (3.5 − 1) × 74.8 kg × 0.5 h
+  assert.equal(exerciseOf('Run, 6 mph (10 min/mi), 30 min')?.key, 'run');
+  const days = { '2026-12-10': { entries: [] }, '2026-12-09': { entries: [] } };
+  const count = (d: { entries: unknown[] }) => (d === days['2026-12-10'] ? ['swim', 'swim'] : ['yoga']);
+  assert.deepEqual(topThree(days as never, '2026-12-11', count as never, ['walk', 'run', 'cycle']), ['swim', 'yoga', 'walk']);
+  assert.deepEqual(topThree({}, '2026-12-11', () => [], ['walk', 'run', 'cycle']), ['walk', 'run', 'cycle']);
+});

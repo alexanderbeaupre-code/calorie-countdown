@@ -1,19 +1,22 @@
 import { useState } from 'react';
 import { Pressable, Text, TextInput, View } from 'react-native';
 
-import { BIOMETRICS, bioDef, formatReading, validReading, type BioDef } from '@/core/biometrics';
+import { BIOMETRICS, bioDef, DEFAULT_BIO_PILLS, formatReading, searchBiometrics, validReading, type BioDef } from '@/core/biometrics';
 import type { DayLog } from '@/core/clock';
 import { useStore } from '@/data/store';
 
 import { Button } from './Button';
+import { PillTabs } from './PillTabs';
 import { C, F, hov, s } from './theme';
 
 const clock = (t: number) => new Date(t).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
 
 /** Biometrics on the Clock: pick weight, body fat, blood pressure and so on, then log today's reading. */
 export function Biometrics({ day, today }: { day: string; today: DayLog | undefined }) {
-  const { setWeight, addReading, removeReading } = useStore();
+  const { rawProfile, setPrefs, setWeight, addReading, removeReading } = useStore();
+  const [adding, setAdding] = useState(false);
   const [kind, setKind] = useState<BioDef['kind']>('weight');
+  const [q, setQ] = useState('');
   const [v, setV] = useState('');
   const [v2, setV2] = useState('');
   const [note, setNote] = useState('');
@@ -38,24 +41,53 @@ export function Biometrics({ day, today }: { day: string; today: DayLog | undefi
   };
 
   const readings = [...(today?.bio ?? [])].sort((a, b) => b.at - a.at);
+  const choose = (k: BioDef['kind']) => { setKind(k); setNote(''); setV(''); setV2(''); setQ(''); };
+  const results = q.trim() ? searchBiometrics(q.trim()) : [];
+  // favorite pills: weight, body fat and sleep, plus any you add
+  const mine = (rawProfile?.bioPills ?? []).filter((k) => BIOMETRICS.some((b) => b.kind === k) && !DEFAULT_BIO_PILLS.includes(k as BioDef['kind']));
+  const keys: string[] = [...DEFAULT_BIO_PILLS, ...mine];
+  const others = BIOMETRICS.filter((b) => !keys.includes(b.kind));
+  const latest = (k: string) => {
+    if (k === 'weight') return today?.weightLb ? `${today.weightLb} lb` : '—';
+    const r = readings.find((x) => x.kind === k);
+    return r ? formatReading(r).replace(' hours', ' h') : '—';
+  };
+  const pills = keys.map((k) => ({ key: k, label: bioDef(k as BioDef['kind']).label, sub: latest(k) }));
   return (
     <>
       <View style={[s.row, { alignItems: 'baseline', marginTop: 24, marginBottom: 10 }]}>
         <Text style={[s.h2, { color: C.blue, marginTop: 0, marginBottom: 0 }]}>Biometrics</Text>
         <Text style={s.dim}>weight, body fat and more</Text>
       </View>
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 10 }}>
-        {BIOMETRICS.map((b) => {
-          const on = b.kind === kind;
-          return (
-            <Pressable key={b.kind} onPress={() => { setKind(b.kind); setNote(''); setV(''); setV2(''); }} accessibilityRole="radio" accessibilityState={{ checked: on }}
-              style={(st) => ({ minHeight: 36, paddingHorizontal: 12, borderRadius: 10, borderWidth: 1, justifyContent: 'center',
-                borderColor: on || hov(st) ? C.blue : C.line, backgroundColor: on ? C.blueSoft : C.panel })}>
-              <Text style={{ color: on ? C.blue : C.ink, fontSize: 14, fontWeight: on ? '600' : '400' }}>{b.label}</Text>
+      <PillTabs pills={pills} value={kind} onChange={(k) => { choose(k as BioDef['kind']); setAdding(false); }} color={C.blue} soft={C.blueSoft}
+        onAdd={others.length ? () => setAdding(!adding) : undefined} adding={adding} />
+      {adding && (
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, backgroundColor: C.field, borderRadius: 12, padding: 10, marginTop: 8 }}>
+          {others.map((b) => (
+            <Pressable key={b.kind} onPress={() => { setPrefs({ bioPills: [...mine, b.kind] }); choose(b.kind); setAdding(false); }} accessibilityRole="button" accessibilityLabel={`Add ${b.label} to favorites`}
+              style={(st) => ({ borderWidth: 1, borderColor: hov(st) ? C.blue : C.line, borderRadius: 10, paddingHorizontal: 10, minHeight: 36, justifyContent: 'center' })}>
+              <Text style={{ color: C.ink, fontSize: 14 }}>+ {b.label}</Text>
             </Pressable>
-          );
-        })}
+          ))}
+        </View>
+      )}
+      {mine.includes(kind) && (
+        <Pressable onPress={() => { setPrefs({ bioPills: mine.filter((k) => k !== kind) }); choose('weight'); }} accessibilityRole="button" style={{ alignSelf: 'flex-start', minHeight: 32, justifyContent: 'center' }}>
+          <Text style={s.dim}>Remove “{def.label}” from favorites</Text>
+        </Pressable>
+      )}
+      <View style={[s.row, { marginTop: 8 }]}>
+        <TextInput value={q} onChangeText={setQ} placeholder="Search biometrics (e.g. blood pressure)" placeholderTextColor={C.dim}
+          style={s.input} autoCorrect={false} accessibilityLabel="Search biometrics" />
       </View>
+      {results.map((b) => (
+        <Pressable key={b.kind} onPress={() => choose(b.kind)} accessibilityRole="button"
+          style={(st) => ({ flexDirection: 'row', alignItems: 'center', paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: C.line, backgroundColor: hov(st) ? C.blueSoft : 'transparent' })}>
+          <Text style={[s.body, { flex: 1 }]}>{b.label}</Text>
+          <Text style={s.dim}>{b.unit}</Text>
+        </Pressable>
+      ))}
+      <Text style={[s.dim, { marginTop: 10, marginBottom: 4, color: C.blue, fontWeight: '600' }]}>{def.label}</Text>
       <View style={s.row}>
         <TextInput value={v} onChangeText={setV} keyboardType="decimal-pad" onSubmitEditing={save} placeholderTextColor={C.dim}
           placeholder={def.second ? 'Systolic' : kind === 'weight' ? 'Today’s weight' : def.label} accessibilityLabel={def.second ? 'Systolic' : def.label} style={s.input} />

@@ -1,6 +1,6 @@
 import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { Pressable, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import {
@@ -14,6 +14,7 @@ import type { ClockMode } from '@/data/store';
 import { useStore } from '@/data/store';
 import { Button, Segmented } from '@/ui/Button';
 import { Biometrics } from '@/ui/Biometrics';
+import { ExerciseSearch } from '@/ui/ExerciseSearch';
 import { FoodSearch } from '@/ui/FoodSearch';
 import { LogList } from '@/ui/LogList';
 import { MealTabs } from '@/ui/MealTabs';
@@ -345,30 +346,9 @@ function Bar({ frac, color }: { frac: number; color: string }) {
   );
 }
 
-function CustomRow({ placeholder, color, buttonLabel, onSubmit }: { placeholder: string; color: string; buttonLabel: string; onSubmit: (kcal: number, label: string) => void }) {
-  const [label, setLabel] = useState('');
-  const [kcal, setKcal] = useState('');
-  const submit = () => {
-    const n = Math.round(Number(kcal));
-    if (n > 0 && n <= 10000) {
-      onSubmit(n, label);
-      setKcal('');
-      setLabel('');
-    }
-  };
-  return (
-    <View style={[s.row, { marginTop: 10 }]}>
-      <TextInput value={label} onChangeText={setLabel} placeholder={placeholder} placeholderTextColor={C.dim} style={s.input} onSubmitEditing={submit} />
-      <TextInput value={kcal} onChangeText={setKcal} placeholder="kcal" placeholderTextColor={C.dim} keyboardType="number-pad" style={[s.input, { flexGrow: 0, flexShrink: 0, flexBasis: 84, width: 84 }]} onSubmitEditing={submit} />
-      <Button label={buttonLabel} onPress={submit} tone="move" textStyle={{ color }} />
-    </View>
-  );
-}
-
 export default function ClockScreen() {
   useThemeMode(); // re-render on light/dark switch
-  const { profile, days, mode, setMode, addEntry, favorites, logFavorite, meals, setDayStatus, burn } = useStore();
-  const [showWorkouts, setShowWorkouts] = useState(false);
+  const { profile, days, mode, setMode, meals, setDayStatus, burn } = useStore();
   const [meal, setMeal] = useState<Meal>(() => mealForTime(new Date()));
   const todayK = todayKey(profile);
   const today = days[todayK];
@@ -390,7 +370,6 @@ export default function ClockScreen() {
   const entries = today?.entries ?? [];
   const plan = activePlan(profile, todayK);
   const overallLabel = plan === 'cut' ? 'Cut' : plan === 'bulk' ? 'Bulk' : plan === 'maintain' ? 'Maintenance' : 'Overall goal';
-  const workoutFavs = favorites.filter((f) => f.kind === 'exercise');
   return (
     <SafeAreaView style={s.screen} edges={['top']}>
       <ScrollView contentContainerStyle={s.scroll} keyboardShouldPersistTaps="handled">
@@ -434,21 +413,7 @@ export default function ClockScreen() {
             {exercised(today) ? `−${fmt(exercised(today))}` : '0'}
           </Text>
         </View>
-        <CustomRow placeholder="Workout (optional)" color={C.glow} buttonLabel="Log" onSubmit={(k, l) => addEntry('exercise', k, l || 'Workout')} />
-        {workoutFavs.length > 0 && (
-          <Button label={showWorkouts ? '★ Saved ▴' : '★ Saved'} onPress={() => setShowWorkouts(!showWorkouts)} style={{ alignSelf: 'flex-start', marginTop: 8 }} textStyle={{ color: C.glow }} />
-        )}
-        {showWorkouts && workoutFavs.length > 0 && (
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 10 }}>
-            {workoutFavs.map((f) => (
-              <Pressable key={f.id} onPress={() => logFavorite(f, 'snack')} accessibilityRole="button" accessibilityLabel={`Log ${f.label}, ${f.kcal} calories`}
-                style={(st) => ({ borderWidth: 1, borderColor: hov(st) ? C.glow : C.line, borderRadius: 12, paddingHorizontal: 10, paddingVertical: 6 })}>
-                <Text style={{ color: C.ink, fontSize: 14 }} numberOfLines={1}>★ {f.label}</Text>
-                <Text style={{ color: C.glow, fontSize: 13 }}>−{fmt(f.kcal)}</Text>
-              </Pressable>
-            ))}
-          </View>
-        )}
+        <ExerciseSearch />
         <LogList day={todayK} entries={entries} show="exercise" />
 
         <Biometrics day={todayK} today={today} />

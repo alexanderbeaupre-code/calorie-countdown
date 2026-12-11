@@ -14,6 +14,7 @@ import { useStore } from '@/data/store';
 import { Button, Segmented } from '@/ui/Button';
 import { BurnChart, NetChart, type NetBar } from '@/ui/Charts';
 import { DateField } from '@/ui/DateField';
+import { ExerciseSearch } from '@/ui/ExerciseSearch';
 import { FoodSearch } from '@/ui/FoodSearch';
 import { EntryRow } from '@/ui/LogList';
 import { NutrientBlock } from '@/ui/NutrientBlock';
@@ -36,42 +37,6 @@ const shortDate = (k: string) => parseKey(k).toLocaleDateString('en-US', { month
 const longDate = (k: string) => parseKey(k).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
 const gradeColor = (g: string | null) => (g === 'goal' ? C.glow : g === 'partial' ? C.teal : g === 'miss' ? C.coral : C.dim);
 const withBurn = (p: Profile, burn: BurnModel | null, k: string): Profile => (burn ? { ...p, burnOverride: burn.on(k) } : p);
-
-/** Exercise added to a past day: a quick kcal row plus saved workouts. */
-function WorkoutAdd({ day }: { day: string }) {
-  const { addEntry, favorites, logFavorite } = useStore();
-  const [label, setLabel] = useState('');
-  const [kcal, setKcal] = useState('');
-  const saved = favorites.filter((f) => f.kind === 'exercise');
-  const submit = () => {
-    const n = Math.round(Number(kcal));
-    if (n > 0 && n <= 10000) {
-      addEntry('exercise', n, label || 'Workout', undefined, undefined, day);
-      setKcal('');
-      setLabel('');
-    }
-  };
-  return (
-    <View style={{ marginTop: 8, gap: 8 }}>
-      <View style={s.row}>
-        <TextInput value={label} onChangeText={setLabel} placeholder="Workout (optional)" placeholderTextColor={C.dim} style={s.input} onSubmitEditing={submit} />
-        <TextInput value={kcal} onChangeText={setKcal} placeholder="kcal" placeholderTextColor={C.dim} keyboardType="number-pad" style={[s.input, { flexGrow: 0, flexShrink: 0, flexBasis: 84, width: 84 }]} onSubmitEditing={submit} />
-        <Button label="Log" onPress={submit} tone="move" textStyle={{ color: C.glow }} />
-      </View>
-      {saved.length > 0 && (
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-          {saved.map((f) => (
-            <Pressable key={f.id} onPress={() => logFavorite(f, 'snack', day)} accessibilityRole="button" accessibilityLabel={`Log ${f.label}, ${f.kcal} calories`}
-              style={(st) => ({ borderWidth: 1, borderColor: hov(st) ? C.glow : C.line, borderRadius: 12, paddingHorizontal: 10, paddingVertical: 6 })}>
-              <Text style={{ color: C.ink, fontSize: 14 }} numberOfLines={1}>★ {f.label}</Text>
-              <Text style={{ color: C.glow, fontSize: 13 }}>−{fmt(f.kcal)}</Text>
-            </Pressable>
-          ))}
-        </View>
-      )}
-    </View>
-  );
-}
 
 /** The day's log as meal cards, each with its own + Add. */
 function DayLogCards({ day }: { day: string }) {
@@ -128,7 +93,7 @@ function DayLogCards({ day }: { day: string }) {
                   </Pressable>
                 </View>
               </View>
-              {on && (g.key === 'exercise' ? <WorkoutAdd day={day} /> : <View style={{ marginTop: 8 }}><FoodSearch meal={g.key as Meal} day={day} /></View>)}
+              {on && (g.key === 'exercise' ? <View style={{ marginTop: 8 }}><ExerciseSearch day={day} /></View> : <View style={{ marginTop: 8 }}><FoodSearch meal={g.key as Meal} day={day} /></View>)}
               {g.items.map((e) => <EntryRow key={e.id} day={day} entry={e} />)}
               {custom && (
                 <Pressable onPress={() => removeMeal(g.key)} accessibilityRole="button" style={{ minHeight: 36, justifyContent: 'center' }}>

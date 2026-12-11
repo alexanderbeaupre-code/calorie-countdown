@@ -20,6 +20,19 @@ export const BIOMETRICS: BioDef[] = [
 
 export const bioDef = (kind: BioDef['kind']) => BIOMETRICS.find((b) => b.kind === kind)!;
 
+export const DEFAULT_BIO_PILLS: BioDef['kind'][] = ['weight', 'body_fat', 'sleep'];
+
+const BIO_WORDS: Record<BioDef['kind'], string> = {
+  weight: 'weigh scale', body_fat: 'bodyfat fat percent bf', waist: 'measurement circumference', resting_hr: 'heart rate hr pulse bpm rhr',
+  blood_pressure: 'bp systolic diastolic', glucose: 'sugar blood glucose', sleep: 'hours rest',
+};
+
+export function searchBiometrics(q: string): BioDef[] {
+  const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+  if (!words.length) return [];
+  return BIOMETRICS.filter((b) => words.every((w) => `${b.label} ${BIO_WORDS[b.kind]}`.toLowerCase().includes(w)));
+}
+
 /** "18.5%", "120/80 mmHg", "7.5 hours" */
 export function formatReading(r: Pick<Reading, 'kind' | 'value' | 'value2'>): string {
   const d = bioDef(r.kind);
