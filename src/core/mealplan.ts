@@ -5,7 +5,7 @@
  * logged exercise counts as earned right away and is shared out over the meals still ahead.
  * Your own meals (e.g. "Dessert") can join the plan with their own time and size.
  */
-import { dailyBurn, dayStart, eaten, exercised, mealTotals, type DayLog, type MealDef, type Profile } from './clock.ts';
+import { dailyBurn, dayStart, eaten, exercised, mealOf, mealTotals, type DayLog, type MealDef, type Profile } from './clock.ts';
 
 export type PlanMeal = string; // breakfast, lunch, snack, dinner, or one of your own meals
 export type MealSlot = { at: number; kcal: number; label?: string }; // at = minutes after midnight
@@ -198,7 +198,9 @@ export function mealClock(plan: MealPlan, p: Profile, d: DayLog | undefined, now
   const next = meals.find((m) => !m.closed) ?? null;
   const i = next ? meals.indexOf(next) : -1;
   // calories build evenly from the previous meal's time (last night's final meal for the first)
-  const from = i > 0 ? meals[i - 1].t : next ? Math.min(meals[meals.length - 1].t - 86_400_000, next.t - 3_600_000) : t;
+  // a meal eaten before its time starts the next build when it was eaten, so the clock never sits still
+  const ateAt = (key: string) => Math.max(0, ...(d?.entries ?? []).filter((e) => e.kind === 'food' && mealOf(e) === key).map((e) => e.at));
+  const from = i > 0 ? Math.min(meals[i - 1].t, ateAt(meals[i - 1].key) || Infinity) : next ? Math.min(meals[meals.length - 1].t - 86_400_000, next.t - 3_600_000) : t;
   const span = next ? Math.max(1, next.t - from) : 1;
   const frac = next ? Math.min(1, Math.max(0, (t - from) / span)) : 1;
   const size = next ? Math.max(0, Math.min(next.kcal, left)) : 0;

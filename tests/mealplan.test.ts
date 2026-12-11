@@ -120,4 +120,7 @@ test('simple clock: logging closes a meal, leftovers and workouts grow the next 
   // logging the snack moves the clock on to dinner
   const e = mealClock(DEFAULT_PLAN, p, { entries: [...d.entries, { id: 's', kind: 'food' as const, kcal: 150, label: 'Apple', at: at(15), meal: 'snack' }] }, new Date(2026, 11, 11, 15, 0));
   assert.equal(e.next?.key, 'dinner');
+  // snack eaten at 3:00, before its 3:30 time: dinner starts building at 3:00, so by 3:15 the clock has moved
+  const e2 = mealClock(DEFAULT_PLAN, p, { entries: [...d.entries, { id: 's', kind: 'food' as const, kcal: 150, label: 'Apple', at: at(15), meal: 'snack' }] }, new Date(2026, 11, 11, 15, 15));
+  assert.ok(e2.frac > 0 && e2.toGo < e2.size);
 });
