@@ -13,6 +13,7 @@ import { CronometerImport } from '@/ui/CronometerImport';
 import { DateField } from '@/ui/DateField';
 import { unlockNote } from '@/core/burn';
 import { TrendExplainer } from '@/ui/TrendExplainer';
+import { notifySupported, useNotifySetting } from '@/ui/notify';
 import { C, F, fmt, hov, s, useThemeMode } from '@/ui/theme';
 
 const ACTIVITY = [
@@ -518,11 +519,34 @@ function MealsSection() {
   );
 }
 
+/** Meal-ready notifications for this device. */
+function NotifySection() {
+  const n = useNotifySetting();
+  if (!notifySupported()) {
+    return <View style={s.card}><Text style={s.dim}>This browser can’t show notifications. Real push notifications are coming.</Text></View>;
+  }
+  return (
+    <View style={[s.card, { gap: 8 }]}>
+      <View style={[s.row, { justifyContent: 'space-between', gap: 12 }]}>
+        <View style={{ flex: 1 }}>
+          <Text style={[s.body, { fontWeight: '600' }]}>Meal ready</Text>
+          <Text style={s.dim}>When your next meal is ready on the Next meal clock.</Text>
+        </View>
+        <Segmented value={n.on ? 'on' : 'off'} onChange={(v) => (v === 'on' ? n.enable() : n.disable())}
+          options={[{ value: 'off', label: 'Off' }, { value: 'on', label: 'On' }]} />
+      </View>
+      <Text style={[s.dim, { fontSize: 12 }]}>
+        {n.denied ? 'Notifications are blocked for this site. Allow them in your browser’s site settings, then turn this on.' : 'For now this works while Calorie Countdown is open in a browser tab on this device.'}
+      </Text>
+    </View>
+  );
+}
+
 type Page = 'config' | 'app';
 const PAGES: { key: Page | 'foods'; title: string }[] = [
   { key: 'config', title: 'Configuration' },
   { key: 'foods', title: 'My foods' },
-  { key: 'app', title: 'Appearance & account' },
+  { key: 'app', title: 'Notifications, appearance & account' },
 ];
 
 const DISCLAIMER =
@@ -540,7 +564,7 @@ export default function SettingsScreen() {
 
   const appearance = (
     <View style={[s.row, { justifyContent: 'space-between' }]}>
-      <Text style={s.body}>Appearance</Text>
+      <Text style={s.body}>Theme</Text>
       <Segmented value={store.theme} onChange={store.setTheme} options={[{ value: 'dark', label: 'Dark' }, { value: 'light', label: 'Light' }]} />
     </View>
   );
@@ -580,6 +604,9 @@ export default function SettingsScreen() {
             </>
           ) : (
             <>
+              <Text style={[s.h2, { marginTop: 0 }]}>Notifications</Text>
+              <NotifySection />
+              <Text style={s.h2}>Appearance</Text>
               {appearance}
               <Account />
               <Text style={s.h2}>Import from Cronometer</Text>
