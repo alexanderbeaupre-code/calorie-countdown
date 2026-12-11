@@ -24,6 +24,8 @@ import { FoodSearch } from '@/ui/FoodSearch';
 import { BLOCK, EntryRow, StarButton } from '@/ui/LogList';
 import { SoupIcon } from '@/ui/SoupIcon';
 import { Notice } from '@/ui/Notice';
+import { WentWild } from '@/ui/WentWild';
+import { WILD } from '@/core/wild';
 import { NutrientBlock } from '@/ui/NutrientBlock';
 import { TrendExplainer } from '@/ui/TrendExplainer';
 import { C, F, fmt, hov, s, useThemeMode } from '@/ui/theme';
@@ -57,7 +59,8 @@ function DayLogCards({ day }: { day: string }) {
   const items = [...(days[day]?.entries ?? [])].sort((a, b) => a.at - b.at);
   // the meal plan's meals in time order (set in Settings, Your meals), plus any other meal with food that day
   const ids = mealPills(mealPlanOf(rawProfile, meals), mealTotals(days[day])).map((m) => m.key);
-  for (const e of items) if (e.kind === 'food' && !ids.includes(mealOf(e))) ids.push(mealOf(e));
+  for (const e of items) if (e.kind === 'food' && !ids.includes(mealOf(e)) && mealOf(e) !== WILD) ids.push(mealOf(e));
+  if (rawProfile?.wentWild !== false || items.some((e) => e.kind === 'food' && mealOf(e) === WILD)) ids.push(WILD);
   const groups = [
     ...ids.map((m) => ({ key: m, title: mealLabel(m, meals), sign: '+', color: C.coral, items: items.filter((e) => e.kind === 'food' && mealOf(e) === m) })),
     { key: 'exercise', title: 'Exercise', sign: '−', color: C.glow, items: items.filter((e) => e.kind === 'exercise') },
@@ -74,7 +77,7 @@ function DayLogCards({ day }: { day: string }) {
                 <Text style={{ fontFamily: F.digits, fontSize: 17, color: C.ink }}>{g.title}</Text>
                 <View style={[s.row, { gap: 10 }]}>
                   {g.items.length > 0 && <Text style={{ fontFamily: F.digits, fontSize: 16, color: g.color }}>{g.sign}{fmt(total)}</Text>}
-                  {g.key !== 'exercise' && g.items.length > 0 && (() => {
+                  {g.key !== 'exercise' && g.key !== WILD && g.items.length > 0 && (() => {
                     const r = recipeFor(g.items);
                     return <StarButton on={!!r} icon={<SoupIcon on={!!r} />} label={r ? `Remove ${g.title} recipe` : `Save ${g.title} as a recipe`}
                       onPress={() => {
@@ -89,8 +92,9 @@ function DayLogCards({ day }: { day: string }) {
                   </Pressable>
                 </View>
               </View>
-              {saved?.key === g.key && <Notice text={saved.msg} color={C.dim} onClear={() => setSaved(null)} />}
-              {on && (g.key === 'exercise' ? <View style={{ marginTop: 8 }}><ExerciseSearch day={day} /></View> : <View style={{ marginTop: 8 }}><FoodSearch meal={g.key as Meal} day={day} /></View>)}
+              {saved?.key === g.key && <Notice text={saved.msg} color={g.key === WILD ? C.coral : C.dim} onClear={() => setSaved(null)} />}
+              {on && g.key === WILD && <WentWild day={day} onDone={(m) => { setOpen(null); setSaved({ key: WILD, msg: m }); }} />}
+              {on && g.key !== WILD && (g.key === 'exercise' ? <View style={{ marginTop: 8 }}><ExerciseSearch day={day} /></View> : <View style={{ marginTop: 8 }}><FoodSearch meal={g.key as Meal} day={day} /></View>)}
               {g.items.length > 0 && (
                 <View style={BLOCK}>
                   {g.items.map((e) => <EntryRow key={e.id} day={day} entry={e} card={g.key} inset />)}

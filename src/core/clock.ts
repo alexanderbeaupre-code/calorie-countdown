@@ -45,6 +45,8 @@ export type Profile = {
   closedMeals?: { day: string; keys: string[] } | null;
   /** A meal you chose to wait for until its planned time (Next meal clock), today only. */
   waitMeal?: { day: string; key: string } | null;
+  /** Show the Went wild button on Calendar and Report days (default on). */
+  wentWild?: boolean;
   /** Quick-pick pills added to Move and Biometrics (the defaults always show). */
   movePills?: string[];
   bioPills?: string[];
@@ -67,7 +69,7 @@ export const MEALS: MealDef[] = [
 /** Built-in meals followed by the user's own. */
 export const allMeals = (custom: MealDef[] = []): MealDef[] => [...MEALS, ...custom.filter((c) => !MEALS.some((m) => m.value === c.value))];
 export const mealLabel = (m: Meal, custom: MealDef[] = []) =>
-  allMeals(custom).find((x) => x.value === m)?.label ?? m.charAt(0).toUpperCase() + m.slice(1);
+  allMeals(custom).find((x) => x.value === m)?.label ?? (m === 'wild' ? 'Went wild' : m.charAt(0).toUpperCase() + m.slice(1));
 /** A stable id for a new meal name, unique among existing ones. */
 export function mealId(label: string, existing: MealDef[]): Meal {
   const base = label.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 30) || 'meal';
