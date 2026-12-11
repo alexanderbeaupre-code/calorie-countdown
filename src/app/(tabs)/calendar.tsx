@@ -7,6 +7,7 @@ import {
   todayClock, trendWeights, type Days, type Profile,
 } from '@/core/clock';
 import { activePlan, planTargets } from '@/core/plan';
+import { bioDef, formatReading } from '@/core/biometrics';
 import { useStore } from '@/data/store';
 import { Button, Segmented } from '@/ui/Button';
 import { C, F, fmt, s, signed, useThemeMode } from '@/ui/theme';
@@ -92,6 +93,7 @@ export default function CalendarScreen() {
   };
   if (lv != null) rows.push([isToday ? 'So far today' : 'As logged', describe(lv)]);
   if (d?.weightLb) rows.push(['Weigh-in', `${d.weightLb} lb`]);
+  for (const r of [...(d?.bio ?? [])].sort((x, y) => x.at - y.at)) rows.push([bioDef(r.kind).label, formatReading(r)]);
   if (burn?.unlocked && trend[sel] != null) rows.push(['Trend weight', `${trend[sel].toFixed(1)} lb`]);
   let note = '';
   if (!isToday && sel < todayK && !hasFood(d))
@@ -164,7 +166,7 @@ export default function CalendarScreen() {
           <Text style={{ fontFamily: F.digits, color: C.ink, fontSize: 18 }}>{parseKey(sel).toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' })}</Text>
           {sel > todayK ? (
             <Text style={s.dim}>Not here yet.</Text>
-          ) : !d || (!d.entries.length && !d.weightLb) ? (
+          ) : !d || (!d.entries.length && !d.weightLb && !d.bio?.length) ? (
             <>
               <Text style={s.dim}>{note || 'Nothing logged this day.'}</Text>
               {dayChoice}

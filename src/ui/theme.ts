@@ -41,6 +41,8 @@ const dark = {
   protein: '#5BD38A', // macro colors (energy breakdown)
   carbs: '#3FC1D9',
   fat: '#B57BE0',
+  blue: '#5AA9FF', // biometrics
+  blueSoft: '#14263D',
 };
 
 const light: typeof dark = {
@@ -72,6 +74,8 @@ const light: typeof dark = {
   protein: '#3DBE6E',
   carbs: '#2BB0C9',
   fat: '#A564D3',
+  blue: '#2F7FE0',
+  blueSoft: '#E6F0FC',
 };
 
 export const C = { ...dark };

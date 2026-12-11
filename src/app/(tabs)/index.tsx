@@ -13,6 +13,7 @@ import type { BurnModel } from '@/core/burn';
 import type { ClockMode } from '@/data/store';
 import { useStore } from '@/data/store';
 import { Button, Segmented } from '@/ui/Button';
+import { Biometrics } from '@/ui/Biometrics';
 import { FoodSearch } from '@/ui/FoodSearch';
 import { LogList } from '@/ui/LogList';
 import { MealTabs } from '@/ui/MealTabs';
@@ -366,10 +367,8 @@ function CustomRow({ placeholder, color, buttonLabel, onSubmit }: { placeholder:
 
 export default function ClockScreen() {
   useThemeMode(); // re-render on light/dark switch
-  const { profile, days, mode, setMode, setWeight, addEntry, favorites, logFavorite, meals, setDayStatus, burn } = useStore();
+  const { profile, days, mode, setMode, addEntry, favorites, logFavorite, meals, setDayStatus, burn } = useStore();
   const [showWorkouts, setShowWorkouts] = useState(false);
-  const [w, setW] = useState('');
-  const [note, setNote] = useState('');
   const [meal, setMeal] = useState<Meal>(() => mealForTime(new Date()));
   const todayK = todayKey(profile);
   const today = days[todayK];
@@ -452,24 +451,7 @@ export default function ClockScreen() {
         )}
         <LogList day={todayK} entries={entries} show="exercise" />
 
-        <Text style={s.h2}>Weigh in</Text>
-        <View style={s.row}>
-          <TextInput value={w} onChangeText={setW} placeholder="Today’s weight (lb)" placeholderTextColor={C.dim} keyboardType="decimal-pad" style={s.input} />
-          <Button
-            label="Save"
-            onPress={() => {
-              const n = Number(w);
-              if (n > 50 && n < 1000) {
-                setWeight(n);
-                setW('');
-                setNote(`Saved ${n} lb. Weigh in most mornings to build your trend.`);
-              }
-            }}
-          />
-        </View>
-        {!!note && <Text style={[s.dim, { marginTop: 6 }]}>{note}</Text>}
-
-        {today?.weightLb ? <Text style={[s.dim, { marginTop: 8 }]}>Weigh-in today: {today.weightLb} lb</Text> : null}
+        <Biometrics day={todayK} today={today} />
       </ScrollView>
     </SafeAreaView>
   );
