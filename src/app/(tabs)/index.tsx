@@ -1,5 +1,5 @@
 import { router } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -8,7 +8,7 @@ import {
   overallClock, parseKey, todayClock, todayKey, trendWeights, type DayLog, type Days, type Meal, type Profile,
 } from '@/core/clock';
 import { activePlan, planTargets, type PhaseProgress } from '@/core/plan';
-import { closedOn, mealPlanOf, nextMeal, planMealAt, type PlannedMeal } from '@/core/mealplan';
+import { closedOn, mealPlanOf, nextMeal, planMealAt, waitingOn, type PlannedMeal } from '@/core/mealplan';
 import type { BurnModel } from '@/core/burn';
 import type { ClockMode } from '@/data/store';
 import { useStore } from '@/data/store';
@@ -19,6 +19,8 @@ import { ExerciseSearch } from '@/ui/ExerciseSearch';
 import { FoodSearch } from '@/ui/FoodSearch';
 import { DragZone, dropEntry } from '@/ui/DragSort';
 import { LogList } from '@/ui/LogList';
+import { useScrollLock } from '@/ui/scrollLock';
+import { notifySupported, useNotifySetting, useReadyNotice } from '@/ui/notify';
 import { MealTabs } from '@/ui/MealTabs';
 import { C, F, fmt, hov, s, useThemeMode } from '@/ui/theme';
 
@@ -87,6 +89,15 @@ function Clock({ profile: base, days, mode, burn }: { profile: Profile; days: Da
   const plans = planTargets(base, days, todayK, now);
   const plan = activePlan(base, todayK);
   const profile = plans.profileOn(todayK); // today's target in force (cut: adjusted daily; maintain: 0)
+  // meal-ready notification, whichever clock is showing (checked once a second)
+  const { meals: custom } = useStore();
+  const sec = Math.floor(now.getTime() / 1000);
+  const ready = useMemo(() => {
+    const e = nextMeal(mealPlanOf(profile, custom), profile, days[todayK], new Date(sec * 1000), closedOn(profile, todayK), waitingOn(profile, todayK));
+    return { key: e.next?.key ?? null, ready: !!e.next && !e.waiting && e.left > 0 && e.value <= 0, body: e.next ? `${e.next.label} is ready: eat about ${fmt(e.full)}.` : '' };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sec, days, custom, profile.mealPlan, profile.closedMeals, profile.waitMeal]);
+  useReadyNotice(ready.key, ready.ready, ready.body);
 
   if (mode === 'meal') return <MealView profile={profile} days={days} todayK={todayK} now={now} />;
   if (mode === 'overall') {
@@ -220,8 +231,8 @@ function CloseMeal({ meals, profile, day, todayK, now }: { meals: PlannedMeal[];
 }
 
 function MealView({ profile, days, todayK, now }: { profile: Profile; days: Days; todayK: string; now: Date }) {
-  const { meals: custom } = useStore();
-  const e = nextMeal(mealPlanOf(profile, custom), profile, days[todayK], now, closedOn(profile, todayK));
+  const { meals: custom, setPrefs } = useStore();
+  const e = nextMeal(mealPlanOf(profile, custom), profile, days[todayK], now, closedOn(profile, todayK), waitingOn(profile, todayK));
   if (!e.meals.length) {
     return (
       <>
@@ -243,7 +254,7 @@ function MealView({ profile, days, todayK, now }: { profile: Profile; days: Days
     );
   }
   const n = e.next.label;
-  const isReady = e.value <= 0;
+  const isReady = !e.waiting && e.value <= 0;
   const color = isReady ? C.glow : C.ink;
   const grows = e.full - e.want >= 10;
   const growTo = grows ? `, grows to ${fmt(e.full)} by ${clockTime(new Date(e.next.t))}` : '';
@@ -264,7 +275,9 @@ function MealView({ profile, days, todayK, now }: { profile: Profile; days: Days
   const workout = e.moved > 0 && parts.length
     ? ` Your workout added ${parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}` : parts[0]}.`
     : '';
-  const text = isReady
+  const text = e.waiting
+    ? `Waiting for ${n.toLowerCase()} at ${planned}: about ${fmt(e.full)} by then.${workout}`
+    : isReady
     ? e.avail >= e.full
       ? `${n} is ready${plannedNote}: eat about ${fmt(e.full)}${e.avail - e.full >= 25 ? `, plus ${fmt(e.avail - e.full)} banked` : ''}.${workout}`
       : `${n} is ready${plannedNote}: ${fmt(e.avail)} now${growTo}.${workout}`
@@ -281,9 +294,32 @@ function MealView({ profile, days, todayK, now }: { profile: Profile; days: Days
         <Stat value={isReady ? 'now' : e.ready ? clockTime(new Date(e.ready)) : '—'} label="ready at" />
         <Stat value={e.after ? clockTime(new Date(e.after.t)) : 'last meal'} label={e.after ? `${e.after.label.toLowerCase()} next` : 'after this'} />
       </View>
-      <Bar frac={e.want > 0 ? Math.max(0, e.avail) / e.want : 1} color={color} />
+      <Bar frac={e.waiting ? Math.max(0, 1 - e.value / Math.max(1, e.full)) : e.want > 0 ? Math.max(0, e.avail) / e.want : 1} color={color} />
+      {isReady && now.getTime() < e.next.t - 5 * 60_000 && (
+        <Button label={`Wait until ${planned}`} onPress={() => setPrefs({ waitMeal: { day: todayK, key: e.next!.key } })} style={{ alignSelf: 'center', marginTop: 14 }} />
+      )}
+      <NotifyToggle />
+      {e.waiting && (
+        <Pressable onPress={() => setPrefs({ waitMeal: null })} accessibilityRole="button" style={{ alignSelf: 'center', minHeight: 36, justifyContent: 'center', marginTop: 8 }}>
+          <Text style={[s.dim, { color: C.teal }]}>Eat now instead</Text>
+        </Pressable>
+      )}
       <CloseMeal meals={e.meals} profile={profile} day={days[todayK]} todayK={todayK} now={now} />
     </>
+  );
+}
+
+/** Turn meal-ready notifications on for this browser. */
+function NotifyToggle() {
+  const n = useNotifySetting();
+  if (!notifySupported()) return null;
+  return (
+    <Pressable onPress={n.on ? n.disable : n.enable} disabled={n.denied} accessibilityRole="switch" accessibilityState={{ checked: n.on }}
+      style={{ alignSelf: 'center', minHeight: 32, justifyContent: 'center', marginTop: 6 }}>
+      <Text style={[s.dim, { fontSize: 13 }]}>
+        {n.denied ? 'Notifications are blocked in your browser settings.' : n.on ? '🔔 Notifying you when a meal is ready (while the app is open) · Turn off' : '🔔 Notify me when a meal is ready'}
+      </Text>
+    </Pressable>
   );
 }
 
@@ -361,6 +397,7 @@ function Bar({ frac, color }: { frac: number; color: string }) {
 export default function ClockScreen() {
   useThemeMode(); // re-render on light/dark switch
   const { profile, rawProfile, days, mode, setMode, meals, setDayStatus, burn, updateEntry } = useStore();
+  const locked = useScrollLock();
   const [meal, setMeal] = useState<Meal>(() => planMealAt(mealPlanOf(rawProfile, meals), new Date()));
   const todayK = todayKey(profile);
   const today = days[todayK];
@@ -384,7 +421,7 @@ export default function ClockScreen() {
   const overallLabel = plan === 'cut' ? 'Cut' : plan === 'bulk' ? 'Bulk' : plan === 'maintain' ? 'Maintenance' : 'Overall goal';
   return (
     <SafeAreaView style={s.screen} edges={['top']}>
-      <ScrollView contentContainerStyle={s.scroll} keyboardShouldPersistTaps="handled">
+      <ScrollView contentContainerStyle={s.scroll} keyboardShouldPersistTaps="handled" scrollEnabled={!locked}>
         <View style={[s.row, { justifyContent: 'space-between', marginBottom: 12 }]}>
           <Text style={s.h1}>Calorie Countdown</Text>
           <Text style={s.dim}>{new Date().toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}</Text>

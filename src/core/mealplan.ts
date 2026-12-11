@@ -106,6 +106,9 @@ export function shareWorkouts(meals: PlannedMeal[], moved: number, t: number): P
   });
 }
 
+/** The meal you chose to wait for today, if any. */
+export const waitingOn = (p: Pick<Profile, 'waitMeal'>, day: string): string | null => (p.waitMeal?.day === day ? p.waitMeal.key : null);
+
 /** The keys of today's closed meals. */
 export const closedOn = (p: Pick<Profile, 'closedMeals'>, day: string): string[] => (p.closedMeals?.day === day ? p.closedMeals.keys : []);
 
@@ -126,7 +129,7 @@ export function plannedMeals(plan: MealPlan, p: Profile, d: DayLog | undefined, 
 export const dailyEatTarget = (p: Profile) => dailyBurn(p) - p.deficitTarget;
 
 /** Where the Next meal clock stands. `p` is today's profile (burn and target in force). */
-export function nextMeal(plan: MealPlan, p: Profile, d: DayLog | undefined, now: Date, closed: string[] = []) {
+export function nextMeal(plan: MealPlan, p: Profile, d: DayLog | undefined, now: Date, closed: string[] = [], wait: string | null = null) {
   const { meals, start } = plannedMeals(plan, p, d, now, closed);
   const budget = dailyEatTarget(p) + exercised(d);
   const ate = eaten(d);
@@ -149,9 +152,8 @@ export function nextMeal(plan: MealPlan, p: Profile, d: DayLog | undefined, now:
   };
   const open = (m: PlannedMeal) => isOpen(m, t);
   const next = meals.find(open) ?? null;
-  // what closing earlier meals moved onto the meals after the next one is held back for them
-  // (workout calories are not: they can bring the next meal forward)
-  const reserved = next ? meals.filter((m) => !m.closed && m.t > next.t).reduce((a, m) => a + m.kcal - m.planned - (m.boost ?? 0), 0) : 0;
+  // what closing earlier meals and workouts moved onto the meals after the next one is held back for them
+  const reserved = next ? meals.filter((m) => !m.closed && m.t > next.t).reduce((a, m) => a + m.kcal - m.planned, 0) : 0;
   const avail = earnedAt(t) - ate + moved - reserved;
   // Ready as soon as the planned size is affordable; calories moved onto it by closing earlier
   // meals keep building until its time (`full`). A meal made smaller by closing is ready at its new size.
@@ -168,5 +170,9 @@ export function nextMeal(plan: MealPlan, p: Profile, d: DayLog | undefined, now:
   }
   const after = next ? meals.filter((m) => open(m) && m.t > next.t)[0] ?? null : null;
   const boosted = meals.filter((m) => (m.boost ?? 0) >= 1);
-  return { meals, next, after, left, avail, want, full, value: want - avail, ready, moved, boosted };
+  // Waiting for the planned time: the clock counts down what is still to be earned by then
+  if (next && wait === next.key && t < next.t) {
+    return { meals, next, after, left, avail, want, full, value: Math.max(1, earnedAt(next.t) - earnedAt(t)), ready: next.t, moved, boosted, waiting: true };
+  }
+  return { meals, next, after, left, avail, want, full, value: want - avail, ready, moved, boosted, waiting: false };
 }
