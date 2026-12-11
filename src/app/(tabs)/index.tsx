@@ -241,13 +241,21 @@ function MealView({ profile, days, todayK, now }: { profile: Profile; days: Days
   const isReady = e.value <= 0;
   const color = isReady ? C.glow : C.ink;
   const grows = e.full - e.want >= 10;
-  const growTo = grows ? `, growing to about ${fmt(e.full)} by ${clockTime(new Date(e.next.t))}` : '';
+  const growTo = grows ? `, grows to ${fmt(e.full)} by ${clockTime(new Date(e.next.t))}` : '';
+  // compare the ready time with the meal's planned time, not with today's pace so far
+  const late = e.ready != null && e.ready > e.next.t + 60_000;
+  const early = e.ready != null && e.ready < e.next.t - 5 * 60_000;
+  const saved = e.meals.filter((m) => m.closed && m.logged < m.planned).map((m) => m.label.toLowerCase());
+  const savedAt = saved.length > 1 ? `${saved.slice(0, -1).join(', ')} and ${saved[saved.length - 1]}` : saved[0];
+  const why = late
+    ? e.avail <= -25 ? ` You’re ${fmt(-e.avail)} ahead of pace, so it’s later than planned.` : ' That’s later than planned.'
+    : early && savedAt ? ` Earlier than planned, thanks to what you saved at ${savedAt}.` : '';
   const text = isReady
     ? e.avail >= e.full
       ? `${n} is ready: eat about ${fmt(e.full)}${e.avail - e.full >= 25 ? `, plus ${fmt(e.avail - e.full)} banked` : ''}.`
-      : `${n} is ready: about ${fmt(e.avail)} now${growTo}.`
+      : `${n} is ready: ${fmt(e.avail)} now${growTo}.`
     : e.ready
-      ? `${n} (about ${fmt(e.want)}) is ready at ${clockTime(new Date(e.ready))}${growTo}${e.avail <= -25 ? `. You’re ${fmt(-e.avail)} ahead of pace, so it’s later than planned` : ''}.${e.moved > 0 ? ` Your workouts moved it up by ${fmt(e.moved)}.` : ''}`
+      ? `${n} ready at ${clockTime(new Date(e.ready))} (${fmt(e.want)})${growTo}.${why}${e.moved > 0 ? ` Your workouts moved it up by ${fmt(e.moved)}.` : ''}`
       : `${n} won’t be fully earned today. You have ${fmt(Math.max(0, e.avail))} earned to eat now.`;
   return (
     <>
@@ -257,7 +265,7 @@ function MealView({ profile, days, todayK, now }: { profile: Profile; days: Days
       <View style={[s.row, { marginTop: 14 }]}>
         <Stat value={fmt(e.full)} label={`${n.toLowerCase()} size`} />
         <Stat value={isReady ? 'now' : e.ready ? clockTime(new Date(e.ready)) : '—'} label="ready at" />
-        <Stat value={e.after ? `${e.after.label} ${clockTime(new Date(e.after.t))}` : 'last meal'} label="after that" />
+        <Stat value={e.after ? clockTime(new Date(e.after.t)) : 'last meal'} label={e.after ? `${e.after.label.toLowerCase()} next` : 'after this'} />
       </View>
       <Bar frac={e.want > 0 ? Math.max(0, e.avail) / e.want : 1} color={color} />
       <CloseMeal meals={e.meals} profile={profile} day={days[todayK]} todayK={todayK} now={now} />
