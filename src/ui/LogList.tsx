@@ -8,7 +8,7 @@ import { allMeals, mealLabel, mealOf, type Entry, type Meal } from '@/core/clock
 import { useStore } from '@/data/store';
 
 import { Button } from './Button';
-import { C, fmt, s } from './theme';
+import { C, fmt, hov, s } from './theme';
 
 function Action({ label, color, onPress, light }: { label: string; color: string; onPress: () => void; light?: boolean }) {
   return (
@@ -59,6 +59,8 @@ function RecipePicker({ entry, onDone }: { entry: Entry; onDone: (msg: string) =
 }
 
 const ACTION_W = 76;
+/** A mouse can't swipe, so desktop browsers get a ⋯ button that slides the actions open. */
+const MOUSE = Platform.OS === 'web' && typeof window !== 'undefined' && !!window.matchMedia?.('(hover: hover) and (pointer: fine)').matches;
 
 /**
  * A logged item. Swiping left reveals the actions. This is a plain horizontal scroll that snaps
@@ -78,7 +80,9 @@ export function EntryRow({ day, entry }: { day: string; entry: Entry }) {
   const fav = isFavorite(entry);
   const food = entry.kind === 'food';
   const actionsW = ACTION_W * (food ? 3 : 2);
-  const close = () => ref.current?.scrollTo({ x: 0, animated: true });
+  const [open, setOpen] = useState(false);
+  const close = () => { ref.current?.scrollTo({ x: 0, animated: true }); setOpen(false); };
+  const toggle = () => { ref.current?.scrollTo({ x: open ? 0 : actionsW, animated: true }); setOpen(!open); };
   const snap = (Platform.OS === 'web' ? { scrollSnapType: 'x mandatory', overscrollBehaviorX: 'contain' } : {}) as object;
   const snapItem = (align: 'start' | 'end') => (Platform.OS === 'web' ? { scrollSnapAlign: align } : {}) as object;
 
@@ -101,6 +105,12 @@ export function EntryRow({ day, entry }: { day: string; entry: Entry }) {
           <Text style={{ color: food ? C.coral : C.glow, fontSize: 16, fontVariant: ['tabular-nums'] }}>
             {food ? '+' : '−'}{fmt(entry.kcal)}
           </Text>
+          {MOUSE && (
+            <Pressable onPress={toggle} accessibilityRole="button" accessibilityLabel={open ? 'Hide actions' : 'More actions'}
+              style={(st) => ({ width: 32, height: 32, borderRadius: 8, alignItems: 'center', justifyContent: 'center', backgroundColor: hov(st) ? C.panel : 'transparent' })}>
+              <Text style={{ color: C.dim, fontSize: 18, lineHeight: 20 }}>⋯</Text>
+            </Pressable>
+          )}
         </View>
         <View style={[{ flexDirection: 'row', width: actionsW }, snapItem('end')]}>
           <Action label={fav ? 'Unfavorite' : 'Favorite'} color={C.gold} onPress={() => { toggleFavorite(entry); setNote(fav ? 'Removed from favorites.' : 'Saved to favorites.'); close(); }} />
@@ -126,7 +136,7 @@ export function LogList({ day, entries, show = 'all', meal, hint, empty }: { day
     return (
       <View style={{ marginTop: 8 }}>
         {mine.map((e) => <EntryRow key={e.id} day={day} entry={e} />)}
-        {hint && <Text style={[s.dim, { marginTop: 6, fontSize: 13 }]}>Swipe an item left to favorite it, add it to a recipe or remove it.</Text>}
+        {hint && <Text style={[s.dim, { marginTop: 6, fontSize: 13 }]}>{MOUSE ? 'Click ⋯ on an item' : 'Swipe an item left'} to favorite it, add it to a recipe or remove it.</Text>}
       </View>
     );
   }
@@ -149,7 +159,7 @@ export function LogList({ day, entries, show = 'all', meal, hint, empty }: { day
           {g.items.map((e) => <EntryRow key={e.id} day={day} entry={e} />)}
         </View>
       ))}
-      {hint && <Text style={[s.dim, { marginTop: 6, fontSize: 13 }]}>Swipe an item left to favorite it, add it to a recipe or remove it.</Text>}
+      {hint && <Text style={[s.dim, { marginTop: 6, fontSize: 13 }]}>{MOUSE ? 'Click ⋯ on an item' : 'Swipe an item left'} to favorite it, add it to a recipe or remove it.</Text>}
     </View>
   );
 }
