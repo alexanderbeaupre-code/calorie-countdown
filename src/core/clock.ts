@@ -196,12 +196,17 @@ export const exercised = (d?: DayLog) => (d ? sum(d.entries, 'exercise') : 0);
 export const hasFood = (d?: DayLog) => !!d && d.entries.some((e) => e.kind === 'food');
 
 /**
- * How a day went, from the clock's value (kcal still to go to the goal deficit):
- * 'goal' = reached the deficit target, 'deficit' = ate less than burned but short of the target,
- * 'surplus' = ate more than burned.
+ * How a day went, from the clock's value (kcal still to go to the day's target):
+ * 'goal' = reached the target; 'partial' = the right side of maintenance but short of the target;
+ * 'miss' = the wrong side of maintenance. For a cut or goal weight (target ≥ 0) that means
+ * green = hit the deficit, teal = still a deficit, red = surplus. For a bulk (target < 0, a surplus
+ * goal) it flips: green = hit the surplus, teal = ate at least maintenance, red = a deficit.
  */
-export type DayGrade = 'goal' | 'deficit' | 'surplus';
-export const dayGrade = (value: number, target: number): DayGrade => (value <= 0 ? 'goal' : value <= target ? 'deficit' : 'surplus');
+export type DayGrade = 'goal' | 'partial' | 'miss';
+export function dayGrade(value: number, target: number): DayGrade {
+  if (target < 0) return value >= 0 ? 'goal' : value >= target ? 'partial' : 'miss';
+  return value <= 0 ? 'goal' : value <= target ? 'partial' : 'miss';
+}
 /** The real deficit (negative) or surplus (positive) against burn, from the clock's value. */
 export const netVsBurn = (value: number, target: number) => value - target;
 

@@ -4,7 +4,7 @@ import { Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-na
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { addDays, checkProfile, formulaBurn, KCAL_PER_LB, parseKey, todayKey, trendWeights, type Profile, type Sex } from '@/core/clock';
-import { activePlan, checkCut, type Plan } from '@/core/plan';
+import { checkPhase, daysInclusive, phaseKind, type Phase, type PhaseKind, type Plan } from '@/core/plan';
 import { useStore } from '@/data/store';
 import { supabase } from '@/lib/supabase';
 import { Button, Segmented } from '@/ui/Button';
@@ -27,82 +27,134 @@ function Field({ label, value, onChange, kb = 'decimal-pad' }: { label: string; 
   );
 }
 
+const DESCRIBE: Record<Plan, string> = {
+  goal: 'Open-ended: a fixed daily deficit (set in your stats below) toward your goal weight.',
+  cut: 'A dated cut: the pounds to lose become one calorie bank. Each day’s target is what’s left divided by the days left, so an off day spreads out instead of failing.',
+  bulk: 'A dated bulk: the pounds to gain become one calorie surplus to bank, spread evenly. Eating under your burn pushes a little more onto the days ahead.',
+  maintain: 'The clock aims for your burn each day, so it simply shows whether you’re in a deficit or a surplus.',
+};
+
+/** Settings > Mode: goal weight, cut, bulk or maintain. A cut or bulk keeps its dates whichever mode is showing. */
 function PlanSection() {
   const { profile: p, days, setPlan } = useStore();
   const todayK = todayKey(p);
-  const active = p ? activePlan(p, todayK) : 'goal';
   const [choice, setChoice] = useState<Plan>(p?.plan ?? 'goal');
-  const [lbs, setLbs] = useState('10');
-  const [weeks, setWeeks] = useState(12);
   const [editing, setEditing] = useState(false);
   if (!p) return null;
-  const running = p.plan === 'cut' && p.phase && active === 'cut';
-  const ended = p.plan === 'cut' && p.phase && todayK > p.phase.end;
-  const end = addDays(todayK, weeks * 7 - 1);
-  const lb = Number(lbs);
-  const check = checkCut(p, lb, todayK, end);
+  const ph = p.phase ?? null;
+  const kindOf = phaseKind(ph);
+  const running = !!ph && todayK >= ph.start && todayK <= ph.end;
+  const upcoming = !!ph && todayK < ph.start;
+  const live = running || upcoming;
   const date = (k: string) => parseKey(k).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
-  const trend = trendWeights(days);
-  const latest = Object.keys(trend).filter((k) => k <= todayK).sort().pop();
 
   const pick = (v: Plan) => {
     setChoice(v);
     setEditing(false);
-    if (v === 'goal' || v === 'maintain') setPlan(v);
+    // Cut or bulk switches on right away when that phase exists; otherwise it waits for "Start"
+    if ((v !== 'cut' && v !== 'bulk') || (live && kindOf === v)) setPlan(v);
   };
-  const start = () => {
-    if (!check.ok) return;
-    setPlan('cut', { start: todayK, end, lbs: lb, startWeightLb: latest ? trend[latest] : p.weightLb });
-    setEditing(false);
-  };
+  const phaseChoice = choice === 'cut' || choice === 'bulk' ? choice : null;
+  const hasThis = phaseChoice && live && kindOf === phaseChoice;
 
   return (
     <>
-      <Text style={s.h2}>Your plan</Text>
-      <View style={{ alignSelf: 'flex-start' }}>
-        <Segmented value={choice} onChange={pick} options={[{ value: 'goal', label: 'Goal weight' }, { value: 'cut', label: 'Cut phase' }, { value: 'maintain', label: 'Maintain' }]} />
-      </View>
-      <Text style={[s.dim, { marginTop: 8 }]}>
-        {choice === 'goal'
-          ? 'Open-ended: a fixed daily deficit (set in your stats below) toward your goal weight.'
-          : choice === 'maintain'
-            ? 'The clock aims for your burn each day, so it simply shows whether you’re in a deficit or a surplus.'
-            : 'A dated cut: pick the pounds and the length. The whole cut becomes one calorie bank, and each day’s target is what’s left divided by the days left, so an off day spreads out instead of failing. When it ends, the clock switches to maintenance.'}
-      </Text>
-
-      {choice === 'cut' && running && !editing && (
+      <Text style={s.h2}>Mode</Text>
+      <Segmented
+        value={choice}
+        onChange={pick}
+        options={[{ value: 'goal', label: 'Goal' }, { value: 'cut', label: 'Cut' }, { value: 'bulk', label: 'Bulk' }, { value: 'maintain', label: 'Maintain' }]}
+      />
+      <Text style={[s.dim, { marginTop: 8 }]}>{DESCRIBE[choice]}</Text>
+      {!phaseChoice && live && (
+        <Text style={[s.dim, { marginTop: 8, color: C.glow }]}>
+          Your {ph!.lbs} lb {kindOf} ({date(ph!.start)} – {date(ph!.end)}) is still on and counts every day. Switch back to {kindOf === 'cut' ? 'Cut' : 'Bulk'} anytime to see it.
+        </Text>
+      )}
+      {hasThis && !editing && (
         <View style={[s.card, { marginTop: 10, gap: 8 }]}>
           <Text style={s.body}>
-            Cutting {p.phase!.lbs} lb, {date(p.phase!.start)} – {date(p.phase!.end)}.
+            {kindOf === 'cut' ? 'Losing' : 'Gaining'} {ph!.lbs} lb, {date(ph!.start)} – {date(ph!.end)}{upcoming ? ' (starts soon)' : ''}.
           </Text>
           <View style={[s.row, { flexWrap: 'wrap' }]}>
-            <Button label="Change it" onPress={() => { setLbs(String(p.phase!.lbs)); setEditing(true); }} />
-            <Button label="End the cut now" onPress={() => { setPlan('maintain'); setChoice('maintain'); }} />
+            <Button label="Change it" onPress={() => setEditing(true)} />
+            <Button
+              label={`End the ${kindOf} now`}
+              onPress={() => {
+                const yesterday = addDays(todayK, -1);
+                setPlan('maintain', yesterday >= ph!.start ? { ...ph!, end: yesterday } : null);
+                setChoice('maintain');
+              }}
+            />
           </View>
         </View>
       )}
-      {choice === 'cut' && ended && !editing && (
-        <Text style={[s.dim, { marginTop: 8 }]}>Your last cut ended {date(p.phase!.end)}, so the clock is on maintenance. Start a new one below.</Text>
-      )}
-      {choice === 'cut' && (!running || editing) && (
-        <View style={[s.card, { marginTop: 10, gap: 10 }]}>
-          <View style={s.row}>
-            <Text style={[s.body, { flex: 1 }]}>Pounds to lose</Text>
-            <TextInput value={lbs} onChangeText={setLbs} keyboardType="decimal-pad" selectTextOnFocus accessibilityLabel="Pounds to lose"
-              style={[s.input, { flexGrow: 0, flexShrink: 0, flexBasis: 84, width: 84 }]} />
-          </View>
-          <Text style={s.body}>Length</Text>
-          <Chips value={weeks} options={[4, 6, 8, 12, 16, 20].map((w) => ({ value: w, label: `${w} weeks` }))} onChange={setWeeks} />
-          <Text style={[s.dim, { color: check.ok ? C.dim : C.coral }]}>
-            {check.ok
-              ? `Starts today, ends ${date(end)}. That’s ${fmt(check.total)} calories, about ${fmt(check.perDay)} a day.`
-              : check.reason}
-          </Text>
-          <Button label={running ? 'Save changes' : 'Start the cut'} primary disabled={!check.ok} onPress={start} />
-          {running && <Button label="Cancel" onPress={() => setEditing(false)} />}
-        </View>
+      {phaseChoice && (!hasThis || editing) && (
+        <PhaseForm
+          kind={phaseChoice}
+          existing={hasThis ? ph : null}
+          replacing={live && kindOf !== phaseChoice ? ph : null}
+          onCancel={hasThis ? () => setEditing(false) : undefined}
+          onSave={(next) => {
+            const trend = trendWeights(days);
+            const latest = Object.keys(trend).filter((k) => k <= todayK).sort().pop();
+            setPlan(phaseChoice, { ...next, kind: phaseChoice, startWeightLb: hasThis ? ph!.startWeightLb : latest ? trend[latest] : p.weightLb });
+            setEditing(false);
+          }}
+        />
       )}
     </>
+  );
+}
+
+/** Pounds plus dates: quick lengths, or type exact start and end dates. */
+function PhaseForm({ kind, existing, replacing, onSave, onCancel }: {
+  kind: PhaseKind; existing: Phase | null; replacing: Phase | null;
+  onSave: (ph: { start: string; end: string; lbs: number }) => void; onCancel?: () => void;
+}) {
+  const { profile: p } = useStore();
+  const todayK = todayKey(p);
+  const [lbs, setLbs] = useState(existing ? String(existing.lbs) : kind === 'bulk' ? '5' : '10');
+  const [start, setStart] = useState(existing?.start ?? todayK);
+  const [end, setEnd] = useState(existing?.end ?? addDays(todayK, 12 * 7 - 1));
+  if (!p) return null;
+  const lb = Number(lbs);
+  const check = checkPhase(p, kind, lb, start.trim(), end.trim());
+  const weeksNow = /^\d{4}-\d{2}-\d{2}$/.test(start) && /^\d{4}-\d{2}-\d{2}$/.test(end) ? daysInclusive(start, end) / 7 : 0;
+  const nice = (k: string) => (/^\d{4}-\d{2}-\d{2}$/.test(k) ? parseKey(k).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : k);
+  const word = kind === 'bulk' ? 'gain' : 'lose';
+  return (
+    <View style={[s.card, { marginTop: 10, gap: 10 }]}>
+      <View style={s.row}>
+        <Text style={[s.body, { flex: 1 }]}>Pounds to {word}</Text>
+        <TextInput value={lbs} onChangeText={setLbs} keyboardType="decimal-pad" selectTextOnFocus accessibilityLabel={`Pounds to ${word}`}
+          style={[s.input, { flexGrow: 0, flexShrink: 0, flexBasis: 84, width: 84 }]} />
+      </View>
+      <Text style={s.body}>Length</Text>
+      <Chips
+        value={Number.isInteger(weeksNow) ? weeksNow : -1}
+        options={[4, 6, 8, 12, 16, 20, 24].map((w) => ({ value: w, label: `${w} weeks` }))}
+        onChange={(w) => setEnd(addDays(/^\d{4}-\d{2}-\d{2}$/.test(start) ? start : todayK, w * 7 - 1))}
+      />
+      <View style={s.row}>
+        <View style={{ flex: 1, gap: 4 }}>
+          <Text style={s.dim}>Start</Text>
+          <TextInput value={start} onChangeText={setStart} placeholder="YYYY-MM-DD" placeholderTextColor={C.dim} autoCapitalize="none" accessibilityLabel="Start date" style={s.input} />
+        </View>
+        <View style={{ flex: 1, gap: 4 }}>
+          <Text style={s.dim}>End</Text>
+          <TextInput value={end} onChangeText={setEnd} placeholder="YYYY-MM-DD" placeholderTextColor={C.dim} autoCapitalize="none" accessibilityLabel="End date" style={s.input} />
+        </View>
+      </View>
+      <Text style={[s.dim, { color: check.ok ? C.dim : C.coral }]}>
+        {check.ok
+          ? `${nice(start)} – ${nice(end)}, ${check.days} days. That’s ${fmt(check.total)} calories, about ${fmt(check.perDay)} a day${kind === 'bulk' ? ' over your burn' : ''}.${start < todayK ? ' Days already past count what you logged.' : ''}`
+          : check.reason}
+      </Text>
+      {replacing && <Text style={[s.dim, { color: C.gold }]}>Starting this replaces your current {phaseKind(replacing)}.</Text>}
+      <Button label={existing ? 'Save changes' : `Start the ${kind}`} primary disabled={!check.ok} onPress={() => onSave({ start: start.trim(), end: end.trim(), lbs: lb })} />
+      {onCancel && <Button label="Cancel" onPress={onCancel} />}
+    </View>
   );
 }
 

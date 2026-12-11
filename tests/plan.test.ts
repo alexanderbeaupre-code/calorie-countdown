@@ -48,3 +48,20 @@ test('cut: a short day spreads over the rest of the phase', () => {
   assert.equal(t.targetOn('2026-12-02'), 350);
   assert.equal(t.targetOn('2026-11-30'), 0); // before the cut: maintenance
 });
+
+test('bulk: banks surplus, negative daily targets, and its own cap', async () => {
+  const { bulkCap, checkPhase, phaseProgress } = await import('../src/core/plan.ts');
+  const p: Profile = { ...base, plan: 'bulk', phase: { kind: 'bulk', start: '2026-12-01', end: '2026-12-10', lbs: 1, startWeightLb: 165 } };
+  assert.equal(bulkCap(base), 413); // 0.5% of 165 lb a week
+  assert.equal(checkPhase(base, 'bulk', 1, '2026-12-01', '2026-12-10').ok, true); // 350 a day
+  assert.equal(checkPhase(base, 'bulk', 10, '2026-12-01', '2027-01-31').ok, false); // 565 a day
+  assert.equal(checkPhase(base, 'cut', 5, '2026-12-01', 'bad').ok, false);
+  const burn = dailyBurn(p);
+  const days = { '2026-12-01': { entries: [food(burn + 350)] }, '2026-12-02': { entries: [food(burn - 100)] } };
+  const r = phaseProgress(p, days, '2026-12-03', new Date(2026, 11, 3, 23, 59))!;
+  assert.equal(r.targets['2026-12-01'], -350);
+  assert.equal(r.targets['2026-12-03'], -Math.round((3500 - 250) / 8)); // the deficit day is made up later
+  assert.equal(activePlan(p, '2026-12-11'), 'maintain');
+  assert.equal(activePlan({ ...p, plan: 'cut' }, '2026-12-05'), 'maintain'); // a bulk phase doesn't count as a cut
+  assert.equal(r.progress.kind, 'bulk');
+});

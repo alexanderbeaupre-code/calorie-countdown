@@ -125,8 +125,13 @@ test('day grade: goal, still a deficit, or surplus', async () => {
   const { dayGrade, netVsBurn } = await import('../src/core/clock.ts');
   assert.equal(dayGrade(-10, 500), 'goal');
   assert.equal(dayGrade(0, 500), 'goal');
-  assert.equal(dayGrade(202, 500), 'deficit');
-  assert.equal(dayGrade(500, 500), 'deficit'); // ate exactly the burn
-  assert.equal(dayGrade(1000, 500), 'surplus');
+  assert.equal(dayGrade(202, 500), 'partial');
+  assert.equal(dayGrade(500, 500), 'partial'); // ate exactly the burn
+  assert.equal(dayGrade(1000, 500), 'miss');
+  // Bulk: target −300 (a 300 surplus)
+  assert.equal(dayGrade(20, -300), 'goal');
+  assert.equal(dayGrade(-100, -300), 'partial'); // a 200 surplus: above maintenance, short of 300
+  assert.equal(dayGrade(-400, -300), 'miss'); // a 100 deficit
+  assert.equal(dayGrade(0, 0), 'goal'); // maintenance: at or under burn
   assert.equal(netVsBurn(202, 500), -298);
 });

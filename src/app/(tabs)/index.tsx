@@ -79,7 +79,7 @@ function Clock({ profile: base, days, mode }: { profile: Profile; days: Days; mo
   const profile = plans.profileOn(todayK); // today's target in force (cut: adjusted daily; maintain: 0)
 
   if (mode === 'overall') {
-    if (plan === 'cut' && plans.cut) return <CutView profile={base} c={plans.cut.progress} />;
+    if ((plan === 'cut' || plan === 'bulk') && plans.phase) return <PhaseView profile={base} c={plans.phase.progress} />;
     if (plan === 'maintain') return <MaintainView profile={base} days={days} todayK={todayK} now={now} />;
     const o = overallClock(profile, days, now);
     const sameYear = o.goalDate.getFullYear() === now.getFullYear();
@@ -110,12 +110,23 @@ function Clock({ profile: base, days, mode }: { profile: Profile; days: Days; mo
   const room = t.roomToEat;
   const k = kitchen(profile, now);
   // Green: goal reached (maintenance: under your burn). Teal: under your burn but short of the goal. Red: over your burn.
-  const gradeColor = (v: number) => ({ goal: C.glow, deficit: C.teal, surplus: C.coral })[dayGrade(v, target)];
+  const gradeColor = (v: number) => ({ goal: C.glow, partial: C.teal, miss: C.coral })[dayGrade(v, target)];
   const closed = !!k && !k.open;
   const endNet = netVsBurn(t.endIfDone, target);
   const by = profile.dayStartHour || closed ? `by ${clockTime(k?.nextStart ?? dayStartAt(profile, now))}` : 'tonight';
   const goalWord = maintain ? 'maintenance' : 'zero or beyond';
-  const text = closed
+  const bulk = target < 0;
+  const text = bulk
+    ? closed
+      ? t.endIfDone >= 0
+        ? `Kitchen closed. You hit today’s surplus.`
+        : endNet >= 0
+          ? `Kitchen closed. You’ll finish with a ${fmt(endNet)} surplus, ${fmt(-t.endIfDone)} short of today’s target.`
+          : `Kitchen closed. You’ll finish with a ${fmt(-endNet)} deficit ${by}.`
+      : room > 0
+        ? `Eat at least ${fmt(room)} more ${k ? `before ${clockTime(k.closeAt)}` : 'today'} to hit your surplus.`
+        : `Surplus hit${room < 0 ? `, ${fmt(-room)} over today’s target` : ''}.`
+    : closed
     ? endNet > 0
       ? `Kitchen closed. You’ll finish with a ${fmt(endNet)} surplus ${by}.`
       : maintain || t.endIfDone > 0
@@ -126,11 +137,11 @@ function Clock({ profile: base, days, mode }: { profile: Profile; days: Days; mo
       : endNet <= 0
         ? `You’ll miss the goal by ${fmt(-room)}, but eating nothing more still ends the day with a ${fmt(-endNet)} deficit.`
         : `Even eating nothing more, you’d finish with a ${fmt(endNet)} surplus ${by}.`;
-  const color = closed || room <= 0 ? gradeColor(t.endIfDone) : beyond ? C.glow : C.ink;
+  const color = bulk ? (closed || room <= 0 ? gradeColor(t.endIfDone) : C.ink) : closed || room <= 0 ? gradeColor(t.endIfDone) : beyond ? C.glow : C.ink;
   return (
     <>
-      <Text style={[s.dim, { textAlign: 'center' }]}>{plan === 'maintain' ? 'today’s balance vs your burn' : plan === 'cut' ? 'today’s cut countdown' : 'today’s deficit countdown'}</Text>
-      <Digits value={t.value} color={gradeColor(t.value)} />
+      <Text style={[s.dim, { textAlign: 'center' }]}>{plan === 'maintain' ? 'today’s balance vs your burn' : plan === 'cut' ? 'today’s cut countdown' : plan === 'bulk' ? 'today’s bulk countdown' : 'today’s deficit countdown'}</Text>
+      <Digits value={t.value} color={bulk && t.value < 0 ? C.ink : gradeColor(t.value)} />
       <Text style={[s.body, { textAlign: 'center', fontWeight: '600', color }]}>{text}</Text>
       {k && !closed && (
         <Text style={[s.dim, { textAlign: 'center', color: C.coral, marginTop: 4, fontVariant: ['tabular-nums'] }]}>
@@ -138,8 +149,8 @@ function Clock({ profile: base, days, mode }: { profile: Profile; days: Days; mo
         </Text>
       )}
       <View style={[s.row, { marginTop: 14 }]}>
-        <Stat value={closed ? 'closed' : room > 0 ? fmt(room) : '0'} label={closed ? 'kitchen' : 'you can still eat'} />
-        <Stat value={maintain ? 'maintain' : fmt(target)} label={plan === 'cut' ? 'today’s cut target' : maintain ? 'today’s plan' : 'deficit target'} />
+        <Stat value={closed ? 'closed' : room > 0 ? fmt(room) : '0'} label={closed ? 'kitchen' : bulk ? 'still to eat' : 'you can still eat'} />
+        <Stat value={maintain ? 'maintain' : fmt(Math.abs(target))} label={plan === 'cut' ? 'today’s cut target' : bulk ? 'today’s surplus target' : maintain ? 'today’s plan' : 'deficit target'} />
         <Stat value={fmt(dailyBurn(profile))} label="daily burn" />
       </View>
       <Bar frac={t.frac} color={C.dim} />
@@ -149,20 +160,21 @@ function Clock({ profile: base, days, mode }: { profile: Profile; days: Days; mo
 
 const shortDate = (k: string) => parseKey(k).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 
-/** Cut phase: the whole phase's calorie bank, counting down live. */
-function CutView({ profile, c }: { profile: Profile; c: PhaseProgress }) {
+/** Cut or bulk phase: the whole phase's calorie bank, counting down live. */
+function PhaseView({ profile, c }: { profile: Profile; c: PhaseProgress }) {
   const ph = profile.phase!;
   const ahead = c.ahead >= 0;
+  const word = c.kind === 'bulk' ? 'bulk' : 'cut';
   return (
     <>
-      <Text style={[s.dim, { textAlign: 'center' }]}>calories left in this cut</Text>
+      <Text style={[s.dim, { textAlign: 'center' }]}>calories left in this {word}</Text>
       <Digits value={c.remaining} color={ahead ? C.glow : C.teal} />
       <Text style={[s.body, { textAlign: 'center', fontWeight: '600', color: ahead ? C.glow : C.teal }]}>
-        Day {c.day} of {c.days} · {Math.abs(c.ahead) < 50 ? 'on pace' : `${fmt(Math.abs(c.ahead))} ${ahead ? 'ahead of' : 'behind'} pace`}. Today’s target is {fmt(c.todayTarget)}.
+        Day {c.day} of {c.days} · {Math.abs(c.ahead) < 50 ? 'on pace' : `${fmt(Math.abs(c.ahead))} ${ahead ? 'ahead of' : 'behind'} pace`}. Today’s {c.kind === 'bulk' ? 'surplus' : 'deficit'} target is {fmt(c.todayTarget)}.
       </Text>
       <View style={[s.row, { marginTop: 14 }]}>
-        <Stat value={Math.max(0, c.remaining / 3500).toFixed(1)} label={`of ${ph.lbs} lb left`} />
-        <Stat value={shortDate(ph.end)} label="cut ends" />
+        <Stat value={Math.max(0, Math.min(ph.lbs, c.remaining / 3500)).toFixed(1)} label={`of ${ph.lbs} lb to ${c.kind === 'bulk' ? 'gain' : 'lose'}`} />
+        <Stat value={shortDate(ph.end)} label={`${word} ends`} />
         <Stat value={`${Math.max(0, Math.min(100, (c.achieved / c.total) * 100)).toFixed(1)}%`} label="banked" />
       </View>
       <Bar frac={c.achieved / c.total} color={ahead ? C.glow : C.teal} />
@@ -211,7 +223,7 @@ function MaintainView({ profile, days, todayK, now }: { profile: Profile; days: 
 function Bar({ frac, color }: { frac: number; color: string }) {
   return (
     <View style={{ height: 6, borderRadius: 6, backgroundColor: C.track, marginTop: 14, overflow: 'hidden' }}>
-      <View style={{ width: `${Math.min(100, frac * 100)}%`, height: '100%', backgroundColor: color, opacity: 0.7 }} />
+      <View style={{ width: `${Math.max(0, Math.min(100, frac * 100))}%`, height: '100%', backgroundColor: color, opacity: 0.7 }} />
     </View>
   );
 }
@@ -261,7 +273,7 @@ export default function ClockScreen() {
 
   const entries = today?.entries ?? [];
   const plan = activePlan(profile, todayK);
-  const overallLabel = plan === 'cut' ? 'Cut phase' : plan === 'maintain' ? 'Maintenance' : 'Overall goal';
+  const overallLabel = plan === 'cut' ? 'Cut' : plan === 'bulk' ? 'Bulk' : plan === 'maintain' ? 'Maintenance' : 'Overall goal';
   const workoutFavs = favorites.filter((f) => f.kind === 'exercise');
   return (
     <SafeAreaView style={s.screen} edges={['top']}>

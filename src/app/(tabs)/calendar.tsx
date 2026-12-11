@@ -32,7 +32,7 @@ function tone(v: number | null, target: number) {
   if (v == null) return { bg: C.field, line: C.line, fg: C.dim };
   const g = dayGrade(v, target);
   if (g === 'goal') return { bg: C.hitBg, line: C.hitLine, fg: C.glow };
-  if (g === 'deficit') return { bg: C.shortBg, line: C.shortLine, fg: C.teal };
+  if (g === 'partial') return { bg: C.shortBg, line: C.shortLine, fg: C.teal };
   return { bg: C.missBg, line: C.missLine, fg: C.coral };
 }
 
@@ -86,7 +86,10 @@ export default function CalendarScreen() {
   const lv = isToday ? todayClock(pSel, d, now).value : endOfDayLogged(pSel, d);
   const sv = isToday ? null : endOfDayScale(pSel, trend, sel);
   const rows: [string, string][] = [
-    [activePlan(profile, sel) === 'cut' ? 'Cut target that day' : 'Deficit target', pSel.deficitTarget ? fmt(pSel.deficitTarget) : 'maintain'],
+    [
+      activePlan(profile, sel) === 'cut' ? 'Cut target that day' : activePlan(profile, sel) === 'bulk' ? 'Surplus target that day' : 'Deficit target',
+      pSel.deficitTarget ? fmt(Math.abs(pSel.deficitTarget)) : 'maintain',
+    ],
     ['Burn estimate', fmt(dailyBurn(profile))],
     ...(hasFood(d)
       ? (allMeals(meals).map((m) => [m.label, mealTotals(d)[m.value] ?? 0]).filter(([, v]) => (v as number) > 0).map(([l, v]) => [l as string, fmt(v as number)]) as [string, string][])
@@ -97,7 +100,8 @@ export default function CalendarScreen() {
   const tgt = pSel.deficitTarget;
   const describe = (v: number) => {
     const n = netVsBurn(v, tgt);
-    return `${n <= 0 ? `${fmt(-n)} deficit` : `${fmt(n)} surplus`}${tgt ? ` · ${v <= 0 ? `${fmt(-v)} past goal` : `${fmt(v)} from goal`}` : ''}`;
+    const vsGoal = tgt > 0 ? (v <= 0 ? `${fmt(-v)} past goal` : `${fmt(v)} from goal`) : tgt < 0 ? (v >= 0 ? `${fmt(v)} past goal` : `${fmt(-v)} short of goal`) : '';
+    return `${n <= 0 ? `${fmt(-n)} deficit` : `${fmt(n)} surplus`}${vsGoal ? ` · ${vsGoal}` : ''}`;
   };
   if (lv != null) rows.push([isToday ? 'So far today' : 'As logged', describe(lv)]);
   if (sv != null) rows.push(['Scale-adjusted', describe(sv)]);
@@ -136,7 +140,7 @@ export default function CalendarScreen() {
               const v = finalValue(pk, days, trend, k, view, todayK, now);
               const t = tone(v, pk.deficitTarget);
               const net = v != null ? netVsBurn(v, pk.deficitTarget) : null;
-              const cutDay = activePlan(profile, k) === 'cut' && k <= todayK;
+              const cutDay = ['cut', 'bulk'].includes(activePlan(profile, k)) && k <= todayK;
               const on = k === sel;
               return (
                 <Pressable
@@ -159,7 +163,7 @@ export default function CalendarScreen() {
         <Text style={[s.dim, { marginTop: 10 }]}>
           {view === 'scale'
             ? 'Scale-adjusted: each finished day uses the deficit your trend weight says really happened. Days without enough weigh-ins fall back to what you logged.'
-            : `Top number: your real deficit (−) or surplus (+) against your burn. Small number: distance from your goal. Green hit the goal, teal was still a deficit, red was a surplus. A dot marks a weigh-in${profile.plan === 'cut' ? '; a short bar marks days in your cut' : ''}.`}
+            : `Top number: your real deficit (−) or surplus (+) against your burn. Small number: distance from your goal. Green hit the goal, teal was still a deficit, red was a surplus. A dot marks a weigh-in${profile.plan === 'cut' || profile.plan === 'bulk' ? `; a short bar marks days in your ${profile.plan}` : ''}.`}
         </Text>
 
         <View style={[s.card, { marginTop: 12 }]}>
