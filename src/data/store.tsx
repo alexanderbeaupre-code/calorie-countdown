@@ -11,6 +11,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { mealForTime, mealId, MEALS, parseKey, todayKey, type Days, type DayStatus, type Entry, type Favorite, type Meal, type MealDef, type Profile, type Recipe } from '@/core/clock';
 import { addNutrients, cleanNutrients, type Nutrients } from '@/core/nutrients';
 import { stableId, type CronometerImport } from '@/core/cronometer';
+import { mealPlanOf } from '@/core/mealplan';
 import { findEntry, mergePending, noPending, type Pending } from '@/core/sync';
 import type { BioKind, Reading } from '@/core/biometrics';
 import type { Note } from '@/core/notes';
@@ -126,7 +127,7 @@ async function pull(userId: string): Promise<Saved | null> {
   const [p, e, w, st, bio, nt] = await Promise.all([
     sb.from('profiles').select('*').eq('user_id', userId).maybeSingle(),
     // The API returns at most 1,000 rows per request, so page through everything
-    fetchAll((from, to) => sb.from('entries').select('id,day,kind,kcal,label,logged_at,meal,nutrients,source,time_set').eq('user_id', userId).order('id').range(from, to)),
+    fetchAll((from, to) => sb.from('entries').select('id,day,kind,kcal,label,logged_at,meal,nutrients,source,time_set,planned').eq('user_id', userId).order('id').range(from, to)),
     fetchAll((from, to) => sb.from('weigh_ins').select('day,weight_lb,weighed_at,time_set').eq('user_id', userId).order('day').range(from, to)),
     fetchAll((from, to) => sb.from('day_status').select('day,status').eq('user_id', userId).order('day').range(from, to)),
     fetchAll((from, to) => sb.from('biometrics').select('id,day,kind,value,value2,measured_at,source,time_set').eq('user_id', userId).order('id').range(from, to)),
@@ -137,7 +138,8 @@ async function pull(userId: string): Promise<Saved | null> {
   const days: Days = {};
   const day = (k: string) => (days[k] ??= { entries: [] });
   for (const r of e.data ?? []) {
-    day(r.day).entries.push({ id: r.id, kind: r.kind, kcal: r.kcal, label: r.label, at: new Date(r.logged_at).getTime(), meal: r.meal ?? undefined, nutrients: cleanNutrients(r.nutrients), ...(r.source === 'cronometer' ? { source: 'cronometer' as const } : {}), ...(r.time_set ? { timeSet: true } : {}) });
+    const d = day(r.day);
+    (r.planned ? (d.planned ??= []) : d.entries).push({ ...(r.planned ? { planned: true } : {}), id: r.id, kind: r.kind, kcal: r.kcal, label: r.label, at: new Date(r.logged_at).getTime(), meal: r.meal ?? undefined, nutrients: cleanNutrients(r.nutrients), ...(r.source === 'cronometer' ? { source: 'cronometer' as const } : {}), ...(r.time_set ? { timeSet: true } : {}) });
   }
   for (const r of w.data ?? []) {
     day(r.day).weightLb = Number(r.weight_lb);
@@ -165,7 +167,7 @@ async function pull(userId: string): Promise<Saved | null> {
 
 const entryRow = (userId: string, day: string, e: Entry) => ({
   id: e.id, user_id: userId, day, kind: e.kind, kcal: e.kcal, label: e.label, logged_at: new Date(e.at).toISOString(),
-  meal: e.meal ?? null, nutrients: e.nutrients ?? null, source: e.source ?? 'manual', time_set: !!e.timeSet,
+  meal: e.meal ?? null, nutrients: e.nutrients ?? null, source: e.source ?? 'manual', time_set: !!e.timeSet, planned: !!e.planned,
 });
 
 const bioRow = (userId: string, day: string, r: Reading) => ({
@@ -205,7 +207,7 @@ async function pushAll(userId: string, s: Saved) {
   if (!supabase || !s.profile) return;
   await supabase.from('profiles').upsert({ ...toRow(userId, s.profile, s.mode), favorites: s.favorites, recipes: s.recipes, history: s.history, meals: s.meals });
   const entries = Object.entries(s.days).flatMap(([day, d]) =>
-    d.entries.map((e) => entryRow(userId, day, e)),
+    [...d.entries, ...(d.planned ?? [])].map((e) => entryRow(userId, day, e)),
   );
   for (let i = 0; i < entries.length; i += 500) {
     const { error } = await supabase.from('entries').upsert(entries.slice(i, i + 500));
@@ -256,17 +258,19 @@ type Store = Omit<Saved, 'profile'> & {
   setMode: (m: ClockMode) => void;
   /** Log calories. Pass `food` when it came from search or history so it is remembered. */
   /** `day` logs to a past day (defaults to today). */
-  addEntry: (kind: Entry['kind'], kcal: number, label?: string, meal?: Meal, extra?: { nutrients?: Nutrients; food?: Food }, day?: string) => void;
+  addEntry: (kind: Entry['kind'], kcal: number, label?: string, meal?: Meal, extra?: { nutrients?: Nutrients; food?: Food; planned?: boolean }, day?: string) => void;
+  /** Planned food you ate: it moves into the log (at the current time when it's today). */
+  eatPlanned: (day: string, id: string) => void;
   removeEntry: (day: string, id: string) => void;
   toggleFavorite: (e: Entry) => void;
   isFavorite: (e: Entry) => boolean;
   removeFavorite: (id: string) => void;
-  logFavorite: (f: Favorite, meal: Meal, day?: string) => void;
+  logFavorite: (f: Favorite, meal: Meal, day?: string, planned?: boolean) => void;
   addToRecipe: (e: Entry, recipe: { id?: string; name?: string }) => void;
   removeRecipe: (id: string) => void;
   /** Save a whole meal's foods as one recipe; returns its id. */
   saveMealRecipe: (name: string, entries: Entry[]) => string | null;
-  logRecipe: (r: Recipe, meal: Meal, day?: string) => void;
+  logRecipe: (r: Recipe, meal: Meal, day?: string, planned?: boolean) => void;
   addMeal: (label: string) => Meal | null;
   removeMeal: (id: Meal) => void;
   setTheme: (t: ThemeMode) => void;
@@ -423,9 +427,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         setState((s) => {
           const d = s.days[day];
           if (!d) return s;
-          return { ...s, days: { ...s.days, [day]: { ...d, entries: d.entries.map((e) => (e.id === entryId ? { ...e, ...patch } : e)) } } };
+          const up = (e: Entry) => (e.id === entryId ? { ...e, ...patch } : e);
+          return { ...s, days: { ...s.days, [day]: { ...d, entries: d.entries.map(up), ...(d.planned && { planned: d.planned.map(up) }) } } };
         });
-        const e = stateRef.current.days[day]?.entries.find((x) => x.id === entryId);
+        const cur = stateRef.current.days[day];
+        const e = cur?.entries.find((x) => x.id === entryId) ?? cur?.planned?.find((x) => x.id === entryId);
         if (!e) return;
         const next = { ...e, ...patch };
         mark({ upsert: [entryId] });
@@ -464,17 +470,22 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         // Zero-calorie foods (diet soda, black coffee) are fine; a workout needs calories
         if (!(kcal >= 0) || (kind === 'exercise' && !(kcal > 0))) return;
         const k = dayK ?? today();
+        const planned = kind === 'food' && !!extra?.planned;
+        // food planned ahead sits at its meal's planned time
+        const slot = planned && meal ? mealPlanOf(stateRef.current.profile, stateRef.current.meals, k)[meal] : undefined;
         // A past day gets a time that fits its meal, so it sorts and groups sensibly
-        const at = k === today() ? Date.now() : parseKey(k).getTime() + (MEAL_HOUR[kind === 'food' ? meal ?? '' : ''] ?? 12) * 3_600_000;
+        const at = slot ? parseKey(k).getTime() + slot.at * 60_000
+          : k === today() && !planned ? Date.now() : parseKey(k).getTime() + (MEAL_HOUR[kind === 'food' ? meal ?? '' : ''] ?? 12) * 3_600_000;
         const e: Entry = { id: uid(), kind, kcal: Math.round(kcal), label: label.trim().slice(0, 120), at };
         if (kind === 'food') e.meal = meal ?? mealForTime(new Date(at));
         if (extra?.nutrients) e.nutrients = extra.nutrients;
+        if (planned) e.planned = true;
         // Remember foods for search: picked foods as-is, typed foods (with a real name) as a one-portion custom food
         const used = kind !== 'food' ? null : extra?.food ?? (e.label && !MEAL_NAMES.has(e.label.toLowerCase()) ? customFood(e.label, e.kcal, e.nutrients) : null);
         const history = used ? recordUse(stateRef.current.history, used, e.at) : null;
         setState((s) => {
           const d = s.days[k] ?? { entries: [] };
-          return { ...s, ...(history && { history }), days: { ...s.days, [k]: { ...d, entries: [...d.entries, e] } } };
+          return { ...s, ...(history && { history }), days: { ...s.days, [k]: planned ? { ...d, planned: [...(d.planned ?? []), e] } : { ...d, entries: [...d.entries, e] } } };
         });
         mark({ upsert: [e.id] });
         remote((id) => supabase!.from('entries').upsert(entryRow(id, k, e)), () => settle({ upsert: [e.id] }));
@@ -484,7 +495,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         setState((s) => {
           const d = s.days[day];
           if (!d) return s;
-          return { ...s, days: { ...s.days, [day]: { ...d, entries: d.entries.filter((e) => e.id !== entryId) } } };
+          return { ...s, days: { ...s.days, [day]: { ...d, entries: d.entries.filter((e) => e.id !== entryId), ...(d.planned && { planned: d.planned.filter((e) => e.id !== entryId) }) } } };
         });
         mark({ del: [entryId] });
         remote(() => supabase!.from('entries').delete().eq('id', entryId), () => settle({ del: [entryId] }));
@@ -498,7 +509,20 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         setLists({ favorites });
       },
       removeFavorite: (fid) => setLists({ favorites: stateRef.current.favorites.filter((f) => f.id !== fid) }),
-      logFavorite: (f, meal, dayK) => api.addEntry(f.kind, f.kcal, f.label, meal, { nutrients: f.nutrients }, dayK),
+      logFavorite: (f, meal, dayK, planned) => api.addEntry(f.kind, f.kcal, f.label, meal, { nutrients: f.nutrients, planned }, dayK),
+      eatPlanned: (day, entryId) => {
+        const e = stateRef.current.days[day]?.planned?.find((x) => x.id === entryId);
+        if (!e) return;
+        const next: Entry = { ...e, at: day === today() && !e.timeSet ? Date.now() : e.at };
+        delete next.planned;
+        setState((s) => {
+          const d = s.days[day];
+          if (!d) return s;
+          return { ...s, days: { ...s.days, [day]: { ...d, entries: [...d.entries, next], planned: (d.planned ?? []).filter((x) => x.id !== entryId) } } };
+        });
+        mark({ upsert: [entryId] });
+        remote((id) => supabase!.from('entries').upsert(entryRow(id, day, next)), () => settle({ upsert: [entryId] }));
+      },
       addToRecipe: (e, target) => {
         if (e.kind !== 'food') return;
         const item = { label: e.label || 'Food', kcal: e.kcal, nutrients: e.nutrients };
@@ -680,10 +704,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       },
       setTheme: (theme) => setState((s) => ({ ...s, theme })),
       removeRecipe: (rid) => setLists({ recipes: stateRef.current.recipes.filter((r) => r.id !== rid) }),
-      logRecipe: (r, meal, dayK) => {
+      logRecipe: (r, meal, dayK, planned) => {
         const kcal = r.items.reduce((a, i) => a + i.kcal, 0);
         const nutrients = r.items.reduce<Nutrients | undefined>((a, i) => addNutrients(a, i.nutrients), undefined);
-        api.addEntry('food', kcal, r.name, meal, { nutrients }, dayK);
+        api.addEntry('food', kcal, r.name, meal, { nutrients, planned }, dayK);
       },
       setWeight: (lb, day) => {
         if (!(lb > 50 && lb < 1000)) return;

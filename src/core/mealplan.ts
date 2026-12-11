@@ -212,15 +212,21 @@ export function mealClock(plan: MealPlan, p: Profile, d: DayLog | undefined, now
   const base = list.map(({ key, label, at, kcal }) => {
     const lg = logged[key] ?? 0;
     const how = lg > 0 ? undefined : skips.find((x) => x.key === key)?.how;
-    return { key, label, at, kcal, planned: kcal, t: atMinute(p, now, at), logged: lg, skipped: how, closed: lg > 0 || !!how, pending: false };
+    return { key, label, at, kcal, planned: kcal, t: atMinute(p, now, at), logged: lg, skipped: how, closed: lg > 0 || !!how, pending: false, prelogged: 0 };
   });
+  // food logged ahead of time sets its meal's size; the difference moves to the other meals like a leftover
+  let carry = 0;
+  for (const e of d?.planned ?? []) {
+    const m = base.find((x) => x.key === mealOf(e));
+    if (m && !m.closed) m.prelogged += e.kcal;
+  }
+  for (const m of base) if (m.prelogged > 0) { carry += m.kcal - m.prelogged; m.kcal = m.prelogged; }
   // a meal is pending once a later meal's time has come and it still has nothing logged and no skip
   base.forEach((m, i) => { m.pending = !m.closed && base.slice(i + 1).some((x) => t >= x.t); });
   const ahead = (i: number) => base.slice(i + 1).filter((x) => !x.closed && !x.pending);
   const moved = exercised(d);
   const use = workoutUse?.day === day ? workoutUse.how : 'bank';
   let bonus = moved;
-  let carry = 0;
   base.forEach((m, i) => {
     if (!m.closed) return;
     if (m.skipped) {
@@ -237,8 +243,10 @@ export function mealClock(plan: MealPlan, p: Profile, d: DayLog | undefined, now
   });
   if (carry < 0) { const take = Math.min(bonus, -carry); bonus -= take; carry += take; }
   const open = base.filter((m) => !m.closed && !m.pending);
-  const openKcal = open.reduce((a, m) => a + m.kcal, 0);
-  if (carry && open.length) for (const m of open) m.kcal = Math.max(0, m.kcal + (openKcal > 0 ? (carry * m.kcal) / openKcal : carry / open.length));
+  // meals with food planned keep that size; the rest absorb the difference (all open meals if every one is planned)
+  const flex = open.some((m) => !m.prelogged) ? open.filter((m) => !m.prelogged) : open;
+  const flexKcal = flex.reduce((a, m) => a + m.kcal, 0);
+  if (carry && flex.length) for (const m of flex) m.kcal = Math.max(0, m.kcal + (flexKcal > 0 ? (carry * m.kcal) / flexKcal : carry / flex.length));
   // workout calories you chose to put into meals: what's left of them after covering overages leaves the bonus
   let workout = 0;
   if (use !== 'bank' && open.length && bonus > 0) {

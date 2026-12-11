@@ -96,6 +96,7 @@ export type Entry = {
   nutrients?: Nutrients; // amounts for this entry, when the food came from search
   source?: 'cronometer'; // set for entries imported from another app
   timeSet?: boolean; // the person changed the time by hand (else it's when it was logged)
+  planned?: boolean; // logged ahead of time: kept in DayLog.planned, counts as eaten only after "Ate it"
 };
 
 /** A saved entry the user can log again with one tap. */
@@ -107,6 +108,8 @@ export type Recipe = { id: string; name: string; items: RecipeItem[] };
 
 export type DayLog = {
   entries: Entry[];
+  /** Food logged ahead of time. Not eaten yet, so no total counts it; on the Next meal clock it sets its meal's size. */
+  planned?: Entry[];
   weightLb?: number; // weigh-in for that day, if any
   weighedAt?: number | null; // when it was taken (older weigh-ins have none)
   weighTimeSet?: boolean; // the weigh-in time was set by hand

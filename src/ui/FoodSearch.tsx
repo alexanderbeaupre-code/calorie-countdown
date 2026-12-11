@@ -10,7 +10,10 @@ import { Button } from './Button';
 import { Notice } from './Notice';
 import { C, fmt, s, hov } from './theme';
 
-function Picker({ food, meal, day, onDone }: { food: Food; meal: Meal; day?: string; onDone: () => void }) {
+/** 'can': add now or plan it for later; 'only': planning only (a day ahead). */
+export type PlanMode = 'can' | 'only' | undefined;
+
+function Picker({ food, meal, day, plan, onDone }: { food: Food; meal: Meal; day?: string; plan?: PlanMode; onDone: (planned?: boolean) => void }) {
   const { addEntry } = useStore();
   // opens with the amount you logged last time
   const last = (food as UsedFood).last;
@@ -51,16 +54,19 @@ function Picker({ food, meal, day, onDone }: { food: Food; meal: Meal; day?: str
           style={[s.input, { flexGrow: 0, flexShrink: 0, flexBasis: 110, width: 110, borderColor: byGrams ? C.coral : C.line }]} />
         <Text style={s.dim}>g</Text>
       </View>}
-      <Button
-        label={`Add ${fmt(kcal)} kcal`}
-        primary
-        tone="food"
-        onPress={() => {
+      {(() => {
+        const add = (planned: boolean) => {
           const amount = byGrams ? { portion: portion.label, qty: 1, grams: g } : { portion: portion.label, qty };
-          addEntry('food', kcal, label.slice(0, 120), meal, { nutrients: nutrientsFor(food, usedGrams), food: { ...food, last: amount } as Food }, day);
-          onDone();
-        }}
-      />
+          addEntry('food', kcal, label.slice(0, 120), meal, { nutrients: nutrientsFor(food, usedGrams), food: { ...food, last: amount } as Food, planned }, day);
+          onDone(planned);
+        };
+        return (
+          <>
+            {plan !== 'only' && <Button label={`Add ${fmt(kcal)} kcal`} primary tone="food" onPress={() => add(false)} />}
+            {plan && <Button label={`Plan ${fmt(kcal)} kcal for later`} primary={plan === 'only'} tone="food" onPress={() => add(true)} />}
+          </>
+        );
+      })()}
     </View>
   );
 }
@@ -75,7 +81,7 @@ function lastText(food: Food): string | null {
   return `Last time ${last.qty === 1 ? '' : `${last.qty} × `}${p.label} · ${fmt(kcalFor(food, p, last.qty))} kcal`;
 }
 
-function Row({ food, meal, day, open, onToggle, onDone }: { food: Food; meal: Meal; day?: string; open: boolean; onToggle: () => void; onDone: () => void }) {
+function Row({ food, meal, day, plan, open, onToggle, onDone }: { food: Food; meal: Meal; day?: string; plan?: PlanMode; open: boolean; onToggle: () => void; onDone: (planned?: boolean) => void }) {
   const p = food.portions[0];
   return (
     <View style={{ borderBottomWidth: 1, borderBottomColor: C.line, paddingVertical: 8 }}>
@@ -91,7 +97,7 @@ function Row({ food, meal, day, open, onToggle, onDone }: { food: Food; meal: Me
         </View>
         <Text style={{ color: C.coral, fontSize: 22 }}>{open ? '−' : '+'}</Text>
       </Pressable>
-      {open && <Picker food={food} meal={meal} day={day} onDone={onDone} />}
+      {open && <Picker food={food} meal={meal} day={day} plan={plan} onDone={onDone} />}
     </View>
   );
 }
@@ -107,7 +113,7 @@ function QuickChip({ title, kcal, onPress }: { title: string; kcal: number; onPr
 }
 
 /** Food search with a ★ Saved panel for favorites and recipes. `day` adds to a past day. */
-export function FoodSearch({ meal, day }: { meal: Meal; day?: string }) {
+export function FoodSearch({ meal, day, plan }: { meal: Meal; day?: string; plan?: PlanMode }) {
   const { history, favorites, recipes, logFavorite, logRecipe } = useStore();
   const [q, setQ] = useState('');
   const [saved, setSaved] = useState(false);
@@ -140,10 +146,10 @@ export function FoodSearch({ meal, day }: { meal: Meal; day?: string }) {
     return () => { clearTimeout(t); c.abort(); };
   }, [q]);
 
-  const done = (label?: string) => {
+  const done = (label?: string, planned?: boolean) => {
     setOpen(null);
     setQ('');
-    setAdded(label ? `Logged ${label}.` : 'Logged.');
+    setAdded(`${planned ? 'Planned' : 'Logged'} ${label ?? 'it'}.`);
   };
   const used = q.trim().length >= 1 ? matchUsed(history, q.trim()) : [];
   const usedKeys = new Set(used.map((f) => f.key));
@@ -176,11 +182,11 @@ export function FoodSearch({ meal, day }: { meal: Meal; day?: string }) {
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
             {favs.map((f) => (
               <QuickChip key={f.id} title={`★ ${f.label}`} kcal={f.kcal}
-                onPress={() => { logFavorite(f, meal, day); setAdded(`Logged ${f.label}.`); }} />
+                onPress={() => { logFavorite(f, meal, day, plan === 'only'); setAdded(`${plan === 'only' ? 'Planned' : 'Logged'} ${f.label}.`); }} />
             ))}
             {recipes.map((r) => (
               <QuickChip key={r.id} title={`${r.name} (${r.items.length})`} kcal={r.items.reduce((a, i) => a + i.kcal, 0)}
-                onPress={() => { logRecipe(r, meal, day); setAdded(`Logged ${r.name}.`); }} />
+                onPress={() => { logRecipe(r, meal, day, plan === 'only'); setAdded(`${plan === 'only' ? 'Planned' : 'Logged'} ${r.name}.`); }} />
             ))}
           </View>
         </View>
@@ -188,15 +194,15 @@ export function FoodSearch({ meal, day }: { meal: Meal; day?: string }) {
 
       {used.length > 0 && <Text style={[s.dim, { marginTop: 4 }]}>Used before</Text>}
       {used.map((f) => (
-        <Row key={f.key} food={f} meal={meal} day={day} open={open === f.key} onToggle={() => setOpen(open === f.key ? null : f.key)} onDone={() => done(f.name)} />
+        <Row key={f.key} food={f} meal={meal} day={day} open={open === f.key} onToggle={() => setOpen(open === f.key ? null : f.key)} onDone={(pl) => done(f.name, pl)} plan={plan} />
       ))}
       {usdaNew.length > 0 && <Text style={[s.dim, { marginTop: 8 }]}>Foods (USDA)</Text>}
       {usdaNew.map((f) => (
-        <Row key={f.key} food={f} meal={meal} day={day} open={open === f.key} onToggle={() => setOpen(open === f.key ? null : f.key)} onDone={() => done(f.name)} />
+        <Row key={f.key} food={f} meal={meal} day={day} open={open === f.key} onToggle={() => setOpen(open === f.key ? null : f.key)} onDone={(pl) => done(f.name, pl)} plan={plan} />
       ))}
       {packagedNew.length > 0 && <Text style={[s.dim, { marginTop: 8 }]}>Packaged foods (Open Food Facts, crowdsourced)</Text>}
       {packagedNew.map((f) => (
-        <Row key={f.key} food={f} meal={meal} day={day} open={open === f.key} onToggle={() => setOpen(open === f.key ? null : f.key)} onDone={() => done(f.name)} />
+        <Row key={f.key} food={f} meal={meal} day={day} open={open === f.key} onToggle={() => setOpen(open === f.key ? null : f.key)} onDone={(pl) => done(f.name, pl)} plan={plan} />
       ))}
     </View>
   );
