@@ -22,6 +22,47 @@ function Action({ label, color, onPress, light }: { label: string; color: string
   );
 }
 
+/** Change a logged item's name, calories or meal. */
+function EntryEditor({ day, entry, onDone }: { day: string; entry: Entry; onDone: () => void }) {
+  const { updateEntry, meals } = useStore();
+  const [label, setLabel] = useState(entry.label);
+  const [kcal, setKcal] = useState(String(entry.kcal));
+  const [meal, setMeal] = useState<Meal>(entry.kind === 'food' ? mealOf(entry) : 'snack');
+  const food = entry.kind === 'food';
+  const n = Math.round(Number(kcal));
+  const ok = food ? n >= 0 && n <= 10000 : n > 0 && n <= 10000;
+  const save = () => {
+    if (!ok) return;
+    updateEntry(day, entry.id, { label: label.trim().slice(0, 120), kcal: n, ...(food ? { meal } : {}) });
+    onDone();
+  };
+  return (
+    <View style={{ backgroundColor: C.field, borderRadius: 12, padding: 10, gap: 8, marginBottom: 8 }}>
+      <View style={s.row}>
+        <TextInput value={label} onChangeText={setLabel} placeholder={food ? 'Food' : 'Workout'} placeholderTextColor={C.dim} style={s.input} accessibilityLabel="Name" maxLength={120} />
+        <TextInput value={kcal} onChangeText={setKcal} keyboardType="number-pad" style={[s.input, { flexGrow: 0, flexShrink: 0, flexBasis: 84, width: 84 }]} accessibilityLabel="Calories" onSubmitEditing={save} />
+      </View>
+      {food && (
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+          {allMeals(meals).map((m) => {
+            const on = m.value === meal;
+            return (
+              <Pressable key={m.value} onPress={() => setMeal(m.value)} accessibilityRole="radio" accessibilityState={{ selected: on }}
+                style={{ paddingHorizontal: 10, minHeight: 36, justifyContent: 'center', borderRadius: 10, borderWidth: 1, borderColor: on ? C.coral : C.line, backgroundColor: on ? C.coralSoft : 'transparent' }}>
+                <Text style={{ color: on ? C.coral : C.ink, fontSize: 14 }}>{m.label}</Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      )}
+      <View style={s.row}>
+        <Button label="Save" primary tone={food ? 'food' : 'move'} disabled={!ok} onPress={save} />
+        <Button label="Cancel" onPress={onDone} />
+      </View>
+    </View>
+  );
+}
+
 function RecipePicker({ entry, onDone }: { entry: Entry; onDone: (msg: string) => void }) {
   const { recipes, addToRecipe } = useStore();
   const [name, setName] = useState('');
@@ -71,6 +112,7 @@ export function EntryRow({ day, entry }: { day: string; entry: Entry }) {
   const ref = useRef<ScrollViewInstance>(null);
   const [width, setWidth] = useState(0);
   const [recipeOpen, setRecipeOpen] = useState(false);
+  const [editOpen, setEditOpen] = useState(false);
   const [note, setNote] = useState('');
   useEffect(() => {
     if (!note) return;
@@ -79,7 +121,7 @@ export function EntryRow({ day, entry }: { day: string; entry: Entry }) {
   }, [note]);
   const fav = isFavorite(entry);
   const food = entry.kind === 'food';
-  const actionsW = ACTION_W * (food ? 3 : 2);
+  const actionsW = ACTION_W * (food ? 4 : 3);
   const [open, setOpen] = useState(false);
   const close = () => { ref.current?.scrollTo({ x: 0, animated: true }); setOpen(false); };
   const toggle = () => { ref.current?.scrollTo({ x: open ? 0 : actionsW, animated: true }); setOpen(!open); };
@@ -113,11 +155,13 @@ export function EntryRow({ day, entry }: { day: string; entry: Entry }) {
           )}
         </View>
         <View style={[{ flexDirection: 'row', width: actionsW }, snapItem('end')]}>
+          <Action label="Edit" color={C.teal} onPress={() => { setEditOpen(true); setRecipeOpen(false); setNote(''); close(); }} />
           <Action label={fav ? 'Unfavorite' : 'Favorite'} color={C.gold} onPress={() => { toggleFavorite(entry); setNote(fav ? 'Removed from favorites.' : 'Saved to favorites.'); close(); }} />
           {food && <Action label="Recipe" color={C.coral} onPress={() => { setRecipeOpen(true); setNote(''); close(); }} />}
           <Action label="Remove" light color="#B8352A" onPress={() => removeEntry(day, entry.id)} />
         </View>
       </ScrollView>
+      {editOpen && <EntryEditor day={day} entry={entry} onDone={() => setEditOpen(false)} />}
       {recipeOpen && <RecipePicker entry={entry} onDone={(m) => { setRecipeOpen(false); setNote(m); }} />}
       {!!note && <Text style={[s.dim, { color: food ? C.coral : C.glow, marginTop: 4 }]}>{note}</Text>}
     </View>
@@ -127,7 +171,7 @@ export function EntryRow({ day, entry }: { day: string; entry: Entry }) {
 type GroupKey = 'food' | 'exercise' | 'all';
 
 /** Entries for one day, grouped. `show` limits to foods (by meal) or exercise. */
-export function LogList({ day, entries, show = 'all', meal, hint, empty }: { day: string; entries: Entry[]; show?: GroupKey; meal?: Meal; hint?: boolean; empty?: string }) {
+export function LogList({ day, entries, show = 'all', meal, empty }: { day: string; entries: Entry[]; show?: GroupKey; meal?: Meal; empty?: string }) {
   const { meals } = useStore();
   const items = [...entries].sort((a, b) => b.at - a.at);
   if (meal) {
@@ -136,7 +180,6 @@ export function LogList({ day, entries, show = 'all', meal, hint, empty }: { day
     return (
       <View style={{ marginTop: 8 }}>
         {mine.map((e) => <EntryRow key={e.id} day={day} entry={e} />)}
-        {hint && <Text style={[s.dim, { marginTop: 6, fontSize: 13 }]}>{MOUSE ? 'Click ⋯ on an item' : 'Swipe an item left'} to favorite it, add it to a recipe or remove it.</Text>}
       </View>
     );
   }
@@ -159,7 +202,6 @@ export function LogList({ day, entries, show = 'all', meal, hint, empty }: { day
           {g.items.map((e) => <EntryRow key={e.id} day={day} entry={e} />)}
         </View>
       ))}
-      {hint && <Text style={[s.dim, { marginTop: 6, fontSize: 13 }]}>{MOUSE ? 'Click ⋯ on an item' : 'Swipe an item left'} to favorite it, add it to a recipe or remove it.</Text>}
     </View>
   );
 }

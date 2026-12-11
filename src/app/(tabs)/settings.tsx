@@ -1,22 +1,24 @@
 import { router } from 'expo-router';
-import { useState } from 'react';
+import { createElement, useState } from 'react';
 import { Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { addDays, checkProfile, checkStats, dailyBurn, formulaBurn, KCAL_PER_LB, parseKey, todayKey, latestWeight, type Profile, type Sex } from '@/core/clock';
-import { checkGoal, checkPhase, daysInclusive, impliedGoalDate, phaseKind, type Phase, type PhaseKind, type Plan } from '@/core/plan';
+import { addDays, checkProfile, checkStats, dailyBurn, formulaBurn, formulaParts, KCAL_PER_LB, parseKey, todayKey, latestWeight, type BurnMode, type Profile, type Sex } from '@/core/clock';
+import { mealPlanOf, PLAN_MEALS, type MealSlot, type PlanMeal } from '@/core/mealplan';
+import { checkGoal, checkPhase, daysInclusive, impliedGoalDate, phaseKind, planTargets, type Phase, type PhaseKind, type Plan } from '@/core/plan';
 import { useStore } from '@/data/store';
 import { supabase } from '@/lib/supabase';
 import { Button, Segmented } from '@/ui/Button';
 import { CronometerImport } from '@/ui/CronometerImport';
 import { DateField } from '@/ui/DateField';
+import { TrendExplainer } from '@/ui/TrendExplainer';
 import { C, F, fmt, hov, s, useThemeMode } from '@/ui/theme';
 
 const ACTIVITY = [
-  { value: '1.2', label: 'Desk job, little exercise' },
-  { value: '1.375', label: 'Light exercise 1–3×/week' },
-  { value: '1.55', label: 'Moderate 3–5×/week' },
-  { value: '1.725', label: 'Hard 6–7×/week' },
+  { value: '1.2', label: 'Mostly sitting (desk job)' },
+  { value: '1.375', label: 'On your feet some of the day' },
+  { value: '1.55', label: 'On your feet most of the day' },
+  { value: '1.725', label: 'Physical job (on the move all day)' },
 ];
 
 function Field({ label, value, onChange, kb = 'decimal-pad' }: { label: string; value: string; onChange: (v: string) => void; kb?: 'decimal-pad' | 'number-pad' }) {
@@ -222,11 +224,13 @@ function Chips({ value, options, onChange }: { value: number; options: { value: 
   );
 }
 
-export default function SettingsScreen() {
-  useThemeMode(); // re-render on light/dark switch
+type StatsForm = { w: string; g: string; ft: string; inch: string; age: string; sex: Sex; act: string; gd: string; bf: string };
+
+/** Your stats: first-run setup, and the Formula tab of Your burn. */
+function StatsSection() {
   const store = useStore();
-  const p = store.profile;
-  const [f, setF] = useState(() => ({
+  const p = store.rawProfile;
+  const [f, setF] = useState<StatsForm>(() => ({
     w: p ? String(p.weightLb) : '',
     g: p ? String(p.goalLb) : '',
     ft: p ? String(Math.floor(p.heightIn / 12)) : '',
@@ -235,113 +239,348 @@ export default function SettingsScreen() {
     sex: (p?.sex ?? 'm') as Sex,
     act: String(p?.activity ?? 1.375),
     gd: p?.goalDate ?? addDays(todayKey(p), 83), // first setup only; later it's set in Mode
+    bf: p?.bodyFat ? String(p.bodyFat) : '',
   }));
-  const set = (k: keyof typeof f) => (v: string) => setF((x) => ({ ...x, [k]: v }));
+  const set = (k: keyof StatsForm) => (v: string) => setF((x) => ({ ...x, [k]: v }));
+  const [saved, setSaved] = useState('');
+  const bf = Number(f.bf);
 
   const base: Profile = {
+    ...(p ?? {}),
     weightLb: Number(f.w), goalLb: p ? p.goalLb : Number(f.g), heightIn: Number(f.ft) * 12 + (Number(f.inch) || 0), age: Number(f.age), sex: f.sex,
-    activity: Number(f.act), deficitTarget: p?.deficitTarget ?? 500, burnOverride: p?.burnOverride ?? null,
-    dayStartHour: p?.dayStartHour ?? 0, kitchenClose: p?.kitchenClose ?? null, plan: p?.plan ?? 'goal', phase: p?.phase ?? null,
+    activity: Number(f.act), bodyFat: f.bf && bf >= 3 && bf <= 60 ? bf : null, deficitTarget: p?.deficitTarget ?? 500, burnOverride: p?.burnOverride ?? null,
+    dayStartHour: p?.dayStartHour ?? 0, kitchenClose: null, plan: p?.plan ?? 'goal', phase: p?.phase ?? null,
     goalDate: p ? p.goalDate ?? null : f.gd,
   };
   // First setup: the goal weight and date set the daily deficit. Afterwards the goal lives in Mode.
   const firstGoal = !p ? checkGoal(base, base.goalLb, f.gd, base.weightLb, todayKey(null)) : null;
   const draft: Profile = firstGoal?.ok ? { ...base, deficitTarget: Math.max(1, firstGoal.perDay) } : base;
   const stats = checkStats(draft);
+  const bfBad = !!f.bf && !(bf >= 3 && bf <= 60);
   const c = p
-    ? stats.ok ? { ok: true as const, burn: dailyBurn(draft), note: undefined } : { ok: false as const, burn: dailyBurn(draft), reason: stats.reason }
-    : !stats.ok ? { ok: false as const, burn: dailyBurn(draft), reason: stats.reason }
-      : firstGoal && !firstGoal.ok ? { ok: false as const, burn: dailyBurn(draft), reason: firstGoal.reason }
+    ? stats.ok ? { ok: true as const, burn: formulaBurn(draft), note: undefined } : { ok: false as const, burn: formulaBurn(draft), reason: stats.reason }
+    : !stats.ok ? { ok: false as const, burn: formulaBurn(draft), reason: stats.reason }
+      : firstGoal && !firstGoal.ok ? { ok: false as const, burn: formulaBurn(draft), reason: firstGoal.reason }
         : checkProfile(draft);
-  const [saved, setSaved] = useState('');
+  const fo = formulaParts(draft);
 
   return (
-    <SafeAreaView style={s.screen} edges={['top']}>
-      <ScrollView contentContainerStyle={s.scroll} keyboardShouldPersistTaps="handled">
-        <Text style={s.h1}>{p ? 'Settings' : 'Set up your clock'}</Text>
+    <>
+      <View style={[s.row, { flexWrap: 'wrap', alignItems: 'flex-end' }]}>
+        <Field label="Current weight (lb)" value={f.w} onChange={set('w')} />
+        {!p && <Field label="Goal weight (lb)" value={f.g} onChange={set('g')} />}
+        {!p && <DateField label="Goal date" value={f.gd} onChange={set('gd')} />}
+      </View>
+      <View style={[s.row, { flexWrap: 'wrap', marginTop: 10 }]}>
+        <Field label="Height (ft)" value={f.ft} onChange={set('ft')} kb="number-pad" />
+        <Field label="Height (in)" value={f.inch} onChange={set('inch')} />
+        <Field label="Age" value={f.age} onChange={set('age')} kb="number-pad" />
+      </View>
+      <View style={[s.row, { flexWrap: 'wrap', marginTop: 10, alignItems: 'flex-end' }]}>
+        <Field label="Body fat % (optional)" value={f.bf} onChange={set('bf')} />
+        <Text style={[s.dim, { flex: 1, minWidth: 200 }]}>
+          From a DEXA scan, smart scale or calipers. If you know it, the formula uses your lean mass, which is usually more accurate.
+        </Text>
+      </View>
+      {bfBad && <Text style={[s.dim, { color: C.coral, marginTop: 4 }]}>Body fat should be between 3 and 60%. Leave it empty if you don’t know it.</Text>}
+      <Text style={[s.dim, { marginTop: 12, marginBottom: 6 }]}>Sex (for the burn formula)</Text>
+      <View style={{ alignSelf: 'flex-start' }}>
+        <Segmented value={f.sex} onChange={(v) => setF((x) => ({ ...x, sex: v }))} options={[{ value: 'm', label: 'Male' }, { value: 'f', label: 'Female' }]} />
+      </View>
+      <Text style={[s.dim, { marginTop: 12, marginBottom: 6 }]}>Everyday activity, not counting workouts. Workouts you log are added on top.</Text>
+      <View style={{ gap: 6 }}>
+        {ACTIVITY.map((a) => (
+          <Button key={a.value} label={a.label} onPress={() => setF((x) => ({ ...x, act: a.value }))} style={{ alignItems: 'flex-start', borderColor: f.act === a.value ? C.glow : C.line }} textStyle={{ color: f.act === a.value ? C.glow : C.ink, fontWeight: '500' }} />
+        ))}
+      </View>
 
-        <View style={[s.row, { justifyContent: 'space-between', marginTop: 16 }]}>
-          <Text style={s.body}>Appearance</Text>
-          <Segmented value={store.theme} onChange={store.setTheme} options={[{ value: 'dark', label: 'Dark' }, { value: 'light', label: 'Light' }]} />
-        </View>
+      <View style={[s.card, { marginTop: 14, gap: 10 }]}>
+        {c.ok ? (
+          <Text style={s.body}>
+            {p ? (
+              <>Resting burn {fmt(fo.bmr)} × activity {draft.activity} = <Text style={{ fontWeight: '700' }}>{fmt(fo.burn)}</Text> a day ({fo.method === 'katch' ? 'Katch–McArdle, from your lean mass' : 'Mifflin–St Jeor'}).</>
+            ) : (
+              `Estimated burn ${fmt(fo.burn)} a day. Your daily deficit works out to ${fmt(draft.deficitTarget)}: eating about ${fmt(c.burn - draft.deficitTarget)} a day, around ${((draft.deficitTarget * 7) / KCAL_PER_LB).toFixed(1)} lb a week.`
+            )}
+          </Text>
+        ) : (
+          <Text style={[s.body, { color: C.coral }]}>{c.reason}</Text>
+        )}
+        {c.ok && c.note && <Text style={s.dim}>{c.note}</Text>}
+        <Button
+          label={p ? 'Save' : 'Start the clock'}
+          primary
+          disabled={!c.ok || bfBad}
+          onPress={() => {
+            if (!c.ok || bfBad) return;
+            const cur = store.rawProfile; // keep settings changed elsewhere since the form opened
+            store.saveProfile({ ...draft, plan: cur?.plan ?? draft.plan, phase: cur?.phase ?? draft.phase, goalLb: cur?.goalLb ?? draft.goalLb, goalDate: cur ? cur.goalDate ?? null : draft.goalDate, deficitTarget: cur?.deficitTarget ?? draft.deficitTarget });
+            setSaved('Saved. Your weight was recorded as today’s weigh-in.');
+            if (!p) router.navigate('/');
+          }}
+        />
+        {!!saved && <Text style={s.dim}>{saved}</Text>}
+      </View>
+    </>
+  );
+}
 
-        {p && <PlanSection />}
+const BURN_MODES: { value: BurnMode; label: string }[] = [
+  { value: 'measured', label: 'Measured' },
+  { value: 'formula', label: 'Formula' },
+  { value: 'manual', label: 'Manual' },
+];
 
-        {p && (
+/** Your burn: Measured (from scale and log), Formula (from your stats) or Manual. Each tab swaps one box. */
+function BurnSection() {
+  const { rawProfile: p, burn, setPrefs } = useStore();
+  const [manual, setManual] = useState(() => String(p?.manualBurn ?? p?.burnOverride ?? (p ? formulaBurn(p) : '')));
+  const [msg, setMsg] = useState('');
+  if (!p || !burn) return null;
+  const mode = burn.mode;
+  const m = burn.measured;
+  const ready = !!m?.ready;
+  const big = (n: number, color: string) => <Text style={{ fontFamily: F.digits, fontSize: 30, color, fontVariant: ['tabular-nums'] }}>{fmt(n)}</Text>;
+  const n = Math.round(Number(manual));
+  const manualOk = n >= 1000 && n <= 6000;
+  return (
+    <>
+      <Text style={[s.dim, { marginBottom: 10 }]}>
+        Your burn drives every number in the app: the clock, the report, the calendar and your goal date. In Measured, each past day counts against the burn as it was measured that day.
+      </Text>
+      <Segmented value={mode} options={BURN_MODES} onChange={(v) => { setPrefs({ burnMode: v }); setMsg(''); }} />
+      <View style={[s.card, { marginTop: 10, gap: 8 }]}>
+        {mode === 'measured' && (
           <>
-            <Text style={s.h2}>Your day</Text>
-            <Text style={s.body}>Day starts at</Text>
-            <Text style={[s.dim, { marginBottom: 8 }]}>When the clock resets. Pick a later hour if you often eat after midnight, so a late snack counts toward the right day.</Text>
-            <Chips
-              value={p.dayStartHour ?? 0}
-              options={[0, 1, 2, 3, 4, 5, 6].map((h) => ({ value: h, label: h === 0 ? 'Midnight' : `${h}am` }))}
-              onChange={(h) => store.setSchedule({ dayStartHour: h })}
-            />
-            <Text style={[s.body, { marginTop: 18 }]}>Kitchen closes at</Text>
-            <Text style={[s.dim, { marginBottom: 8 }]}>Your stop-eating time. The clock counts down to it, then shows where you’ll finish the day.</Text>
-            <Chips
-              value={p.kitchenClose ?? -1}
-              options={[{ value: -1, label: 'Off' }, ...[18, 19, 20, 21, 22, 23].map((h) => ({ value: h * 60, label: `${h - 12}pm` }))]}
-              onChange={(v) => store.setSchedule({ kitchenClose: v < 0 ? null : v })}
-            />
+            {big(ready && m ? m.burn : burn.formula, ready ? C.glow : C.dim)}
+            <Text style={s.dim}>
+              {ready && m
+                ? `calories a day, from your last 28 days (${m.logged} days logged, ${m.weighIns} weigh-ins).`
+                : `Unlocks after a week of weighing in, at least 5 of the last 7 days. ${m ? `So far: ${m.week} of the last 7 days.` : 'No weigh-ins yet.'} Using the formula until then.`}
+            </Text>
+            <TrendExplainer />
           </>
         )}
+        {mode === 'formula' && (
+          <>
+            {big(burn.formula, C.ink)}
+            <Text style={s.dim}>calories a day, from your stats below.</Text>
+          </>
+        )}
+        {mode === 'manual' && (
+          <>
+            <View style={[s.row, { alignItems: 'flex-end' }]}>
+              <View style={{ gap: 4, width: 140 }}>
+                <Text style={s.dim}>Calories a day</Text>
+                <TextInput value={manual} onChangeText={(v) => { setManual(v); setMsg(''); }} keyboardType="number-pad" style={s.input} accessibilityLabel="Calories a day" />
+              </View>
+              <Button label="Save" primary disabled={!manualOk} onPress={() => { setPrefs({ manualBurn: n }); setMsg(`Saved. Using ${fmt(n)} a day.`); }} />
+            </View>
+            <Text style={s.dim}>{msg || 'A number you trust, for example from a metabolic test.'}</Text>
+          </>
+        )}
+      </View>
+      {mode === 'formula' && (
+        <>
+          <Text style={[s.h2, { marginTop: 18 }]}>Your stats</Text>
+          <StatsSection />
+        </>
+      )}
+    </>
+  );
+}
 
-        <Text style={s.h2}>Your stats</Text>
-        <View style={[s.row, { flexWrap: 'wrap', alignItems: 'flex-end' }]}>
-          <Field label="Current weight (lb)" value={f.w} onChange={set('w')} />
-          {!p && <Field label="Goal weight (lb)" value={f.g} onChange={set('g')} />}
-          {!p && <DateField label="Goal date" value={f.gd} onChange={set('gd')} />}
-        </View>
-        <View style={[s.row, { flexWrap: 'wrap', marginTop: 10 }]}>
-          <Field label="Height (ft)" value={f.ft} onChange={set('ft')} kb="number-pad" />
-          <Field label="Height (in)" value={f.inch} onChange={set('inch')} />
-          <Field label="Age" value={f.age} onChange={set('age')} kb="number-pad" />
-        </View>
-        <Text style={[s.dim, { marginTop: 12, marginBottom: 6 }]}>Sex (for the burn formula)</Text>
-        <View style={{ alignSelf: 'flex-start' }}>
-          <Segmented value={f.sex} onChange={(v) => setF((x) => ({ ...x, sex: v }))} options={[{ value: 'm', label: 'Male' }, { value: 'f', label: 'Female' }]} />
-        </View>
-        <Text style={[s.dim, { marginTop: 12, marginBottom: 6 }]}>Activity</Text>
-        <View style={{ gap: 6 }}>
-          {ACTIVITY.map((a) => (
-            <Button key={a.value} label={a.label} onPress={() => setF((x) => ({ ...x, act: a.value }))} style={{ alignItems: 'flex-start', borderColor: f.act === a.value ? C.glow : C.line }} textStyle={{ color: f.act === a.value ? C.glow : C.ink, fontWeight: '500' }} />
+const hhmm = (T: number) => `${String(Math.floor(T / 60)).padStart(2, '0')}:${String(T % 60).padStart(2, '0')}`;
+const parseHhmm = (v: string) => {
+  const mm = /^(\d{1,2}):(\d{2})$/.exec(v.trim());
+  if (!mm) return null;
+  const h = Number(mm[1]), mi = Number(mm[2]);
+  return h < 24 && mi < 60 ? h * 60 + mi : null;
+};
+
+function TimeField({ label, value, onChange }: { label: string; value: number; onChange: (T: number) => void }) {
+  const [text, setText] = useState(hhmm(value));
+  if (Platform.OS === 'web') {
+    return createElement('input', {
+      type: 'time',
+      value: hhmm(value),
+      'aria-label': label,
+      onChange: (e: { target: { value: string } }) => {
+        const T = parseHhmm(e.target.value);
+        if (T != null) onChange(T);
+      },
+      style: {
+        minHeight: 46, borderRadius: 12, border: `1px solid ${C.line}`, background: C.field, color: C.ink, padding: '0 10px', fontSize: 16,
+        fontFamily: 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif', colorScheme: C.bg.toLowerCase() < '#808080' ? 'dark' : 'light',
+        width: 130, boxSizing: 'border-box',
+      },
+    });
+  }
+  return (
+    <TextInput value={text} onChangeText={setText} placeholder="HH:MM" placeholderTextColor={C.dim} accessibilityLabel={label}
+      onEndEditing={() => { const T = parseHhmm(text); if (T != null) onChange(T); else setText(hhmm(value)); }}
+      style={[s.input, { flexGrow: 0, flexShrink: 0, flexBasis: 100, width: 100 }]} />
+  );
+}
+
+function KcalField({ label, value, onChange }: { label: string; value: number; onChange: (n: number) => void }) {
+  const [text, setText] = useState(String(value));
+  const [last, setLast] = useState(value);
+  if (value !== last) {
+    setLast(value);
+    setText(String(value));
+  }
+  const commit = () => {
+    const n = Math.round(Number(text));
+    if (text.trim() !== '' && n >= 0 && n <= 5000) onChange(n);
+    else setText(String(value));
+  };
+  return (
+    <TextInput value={text} onChangeText={setText} onBlur={commit} onSubmitEditing={commit} keyboardType="number-pad" accessibilityLabel={label}
+      style={[s.input, { flexGrow: 0, flexShrink: 0, flexBasis: 80, width: 80, textAlign: 'right' }]} />
+  );
+}
+
+/** Your meals: one plan, a time and a size for each meal. The Next meal clock counts down to each one. */
+function MealsSection() {
+  const { profile: p, rawProfile, days, setPrefs } = useStore();
+  if (!p || !rawProfile) return null;
+  const todayK = todayKey(p);
+  const pt = planTargets(p, days, todayK, new Date()).profileOn(todayK);
+  const plan = mealPlanOf(rawProfile);
+  const burnNow = dailyBurn(pt);
+  const target = burnNow - pt.deficitTarget;
+  const total = PLAN_MEALS.reduce((a, m) => a + plan[m.key].kcal, 0);
+  const gap = total - target;
+  const save = (key: PlanMeal, patch: Partial<MealSlot>) => setPrefs({ mealPlan: { ...plan, [key]: { ...plan[key], ...patch } } });
+  const fit = () => {
+    if (!(total > 0) || !(target > 0)) return;
+    const next = { ...plan };
+    for (const { key } of PLAN_MEALS) next[key] = { ...plan[key], kcal: Math.round((plan[key].kcal * target) / total / 10) * 10 };
+    setPrefs({ mealPlan: next });
+  };
+  return (
+    <>
+      <Text style={[s.dim, { marginBottom: 8 }]}>
+        When you eat and how much. Your daily target is {fmt(target)} (burn {fmt(burnNow)} {pt.deficitTarget >= 0 ? `− ${fmt(pt.deficitTarget)} deficit` : `+ ${fmt(-pt.deficitTarget)} surplus`}); workouts you log add to it. Set a meal to 0 to skip it. The Next meal clock counts down to each one.
+      </Text>
+      <View style={s.card}>
+        {PLAN_MEALS.map(({ key, label }) => (
+          <View key={key} style={[s.row, { gap: 10, paddingVertical: 6, borderBottomWidth: 1, borderBottomColor: C.line }]}>
+            <Text style={[s.body, { flex: 1, fontWeight: '600' }]}>{label}</Text>
+            <TimeField label={`${label} time`} value={plan[key].at} onChange={(at) => save(key, { at })} />
+            <KcalField label={`${label} calories`} value={plan[key].kcal} onChange={(kcal) => save(key, { kcal })} />
+            <Text style={[s.dim, { width: 30 }]}>kcal</Text>
+          </View>
+        ))}
+        {Math.abs(gap) < 25 ? (
+          <Text style={[s.dim, { marginTop: 10, color: C.glow }]}>Adds up to {fmt(total)}, matching your daily target of {fmt(target)}.</Text>
+        ) : (
+          <>
+            <Text style={[s.dim, { marginTop: 10, color: gap > 0 ? C.coral : C.teal }]}>
+              Adds up to {fmt(total)}. Your daily target is {fmt(target)}, so this plan is {fmt(Math.abs(gap))} {gap > 0 ? 'over' : 'under'}.
+            </Text>
+            <Button label="Match my daily target" onPress={fit} style={{ marginTop: 8, alignSelf: 'flex-start' }} />
+          </>
+        )}
+      </View>
+    </>
+  );
+}
+
+type Page = 'config' | 'app';
+const PAGES: { key: Page | 'foods'; title: string }[] = [
+  { key: 'config', title: 'Configuration' },
+  { key: 'foods', title: 'My foods' },
+  { key: 'app', title: 'Appearance & account' },
+];
+
+const DISCLAIMER =
+  'Calorie Countdown gives estimates, not medical advice. Talk to a doctor before starting a diet if you have a health condition, are pregnant, or have a history of disordered eating.';
+
+export default function SettingsScreen() {
+  useThemeMode(); // re-render on light/dark switch
+  const store = useStore();
+  const p = store.profile;
+  const [page, setPage] = useState<Page | null>(null);
+
+  const appearance = (
+    <View style={[s.row, { justifyContent: 'space-between' }]}>
+      <Text style={s.body}>Appearance</Text>
+      <Segmented value={store.theme} onChange={store.setTheme} options={[{ value: 'dark', label: 'Dark' }, { value: 'light', label: 'Light' }]} />
+    </View>
+  );
+
+  if (!p) {
+    return (
+      <SafeAreaView style={s.screen} edges={['top']}>
+        <ScrollView contentContainerStyle={s.scroll} keyboardShouldPersistTaps="handled">
+          <Text style={s.h1}>Set up your clock</Text>
+          <View style={{ marginTop: 16 }}>{appearance}</View>
+          <Text style={s.h2}>Your stats</Text>
+          <StatsSection />
+          <Account />
+          <Text style={[s.dim, { marginTop: 24 }]}>{DISCLAIMER}</Text>
+        </ScrollView>
+      </SafeAreaView>
+    );
+  }
+
+  if (page) {
+    return (
+      <SafeAreaView style={s.screen} edges={['top']}>
+        <ScrollView contentContainerStyle={s.scroll} keyboardShouldPersistTaps="handled">
+          <View style={[s.row, { marginBottom: 4 }]}>
+            <Pressable onPress={() => setPage(null)} accessibilityRole="button" accessibilityLabel="Back to Settings" style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}>
+              <Text style={{ color: C.ink, fontSize: 26 }}>‹</Text>
+            </Pressable>
+            <Text style={s.h1}>{PAGES.find((x) => x.key === page)!.title}</Text>
+          </View>
+          {page === 'config' ? (
+            <>
+              <PlanSection />
+              <Text style={s.h2}>Your burn</Text>
+              <BurnSection />
+              <Text style={s.h2}>Your meals</Text>
+              <MealsSection />
+            </>
+          ) : (
+            <>
+              {appearance}
+              <Account />
+              <Text style={s.h2}>Import from Cronometer</Text>
+              <CronometerImport />
+            </>
+          )}
+        </ScrollView>
+      </SafeAreaView>
+    );
+  }
+
+  const plan = p.plan ?? 'goal';
+  const burnWord = store.burn ? { measured: store.burn.measured?.ready ? 'measured' : 'formula for now', formula: 'formula', manual: 'manual' }[store.burn.mode] : 'formula';
+  const summary: Record<string, string> = {
+    config: `${plan === 'goal' ? `Goal ${p.goalLb} lb` : { cut: 'Cut', bulk: 'Bulk', maintain: 'Maintain' }[plan]} · burn ${fmt(dailyBurn(p))}, ${burnWord}`,
+    foods: `${store.favorites.length} favorite${store.favorites.length === 1 ? '' : 's'} · ${store.recipes.length} recipe${store.recipes.length === 1 ? '' : 's'}`,
+    app: `${store.theme === 'light' ? 'Light' : 'Dark'}${store.session ? ' · signed in' : ''}`,
+  };
+  return (
+    <SafeAreaView style={s.screen} edges={['top']}>
+      <ScrollView contentContainerStyle={s.scroll}>
+        <Text style={s.h1}>Settings</Text>
+        <View style={{ gap: 8, marginTop: 16 }}>
+          {PAGES.map((x) => (
+            <Pressable key={x.key} onPress={() => (x.key === 'foods' ? router.push('/foods') : setPage(x.key))} accessibilityRole="button"
+              style={(st) => [s.card, s.row, { justifyContent: 'space-between', borderColor: hov(st) ? C.glow : C.line }]}>
+              <View style={{ flex: 1 }}>
+                <Text style={[s.body, { fontWeight: '600' }]}>{x.title}</Text>
+                <Text style={s.dim}>{summary[x.key]}</Text>
+              </View>
+              <Text style={[s.dim, { fontSize: 22 }]}>›</Text>
+            </Pressable>
           ))}
         </View>
-
-        <View style={[s.card, { marginTop: 14, gap: 10 }]}>
-          {c.ok ? (
-            <Text style={s.body}>
-              Estimated burn {fmt(formulaBurn(draft))} a day{draft.burnOverride ? ` (using your calibrated ${fmt(draft.burnOverride)})` : ''}.
-              {p
-                ? ' Your goal, cut or bulk is set under Mode above.'
-                : ` Your daily deficit works out to ${fmt(draft.deficitTarget)}: eating about ${fmt(c.burn - draft.deficitTarget)} a day, around ${((draft.deficitTarget * 7) / KCAL_PER_LB).toFixed(1)} lb a week.`}
-            </Text>
-          ) : (
-            <Text style={[s.body, { color: C.coral }]}>{c.reason}</Text>
-          )}
-          {c.ok && c.note && <Text style={s.dim}>{c.note}</Text>}
-          <Button
-            label={p ? 'Save' : 'Start the clock'}
-            primary
-            disabled={!c.ok}
-            onPress={() => {
-              if (!c.ok) return;
-              store.saveProfile({ ...draft, dayStartHour: p?.dayStartHour ?? 0, kitchenClose: p?.kitchenClose ?? null, plan: p?.plan ?? 'goal', phase: p?.phase ?? null }); // keep settings changed elsewhere since the form opened
-              setSaved('Saved. Your weight was recorded as today’s weigh-in.');
-              if (!p) router.navigate('/');
-            }}
-          />
-          {!!saved && <Text style={s.dim}>{saved}</Text>}
-        </View>
-
-        <Account />
-
-        <Text style={s.h2}>Import from Cronometer</Text>
-        <CronometerImport />
-        <Text style={[s.dim, { marginTop: 24 }]}>
-          Calorie Countdown gives estimates, not medical advice. Talk to a doctor before starting a diet if you have a health condition, are pregnant, or have a history of disordered eating.
-        </Text>
+        <Text style={[s.dim, { marginTop: 24 }]}>{DISCLAIMER}</Text>
       </ScrollView>
     </SafeAreaView>
   );

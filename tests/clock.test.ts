@@ -47,10 +47,10 @@ test('trend spreads weigh-ins across gaps and damps swings', () => {
   const days: Days = { '2026-12-01': { entries: [], weightLb: 170 }, '2026-12-03': { entries: [], weightLb: 165 } };
   const t = trendWeights(days);
   assert.equal(t['2026-12-01'], 170);
-  assert.equal(t['2026-12-03'], 169); // moved 20% of the 5 lb drop
-  assert.equal(t['2026-12-02'], 169.5); // halfway between
+  assert.equal(t['2026-12-03'], 169.5); // moved 10% of the 5 lb drop
+  assert.equal(t['2026-12-02'], 169.75); // halfway between
   assert.equal(t['2026-12-04'], undefined); // no trend after the last weigh-in
-  assert.equal(Math.round(endOfDayScale(P, t, '2026-12-02')!), Math.round(300 - 0.5 * 3500));
+  assert.equal(Math.round(endOfDayScale(P, t, '2026-12-02')!), Math.round(300 - 0.25 * 3500));
 });
 
 test('overall: single weigh-in today → (weight − goal) × 3500 minus today so far', () => {
@@ -65,7 +65,8 @@ test('calibration recovers a real burn lower than the formula', () => {
   const today = '2026-12-31';
   const days: Days = {};
   let w = 170;
-  for (let i = 30; i >= 1; i--) {
+  // 60 days: the 10% trend takes a few weeks to settle onto a steady loss
+  for (let i = 60; i >= 1; i--) {
     const k = addDays(today, -i);
     w -= (2300 - 1900) / 3500; // real burn 2,300, eating 1,900
     days[k] = { entries: [food(1900)], weightLb: w };
