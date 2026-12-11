@@ -3,7 +3,7 @@ import { Pressable, Text, TextInput, View } from 'react-native';
 
 import type { DayLog } from '@/core/clock';
 import { pillList } from '@/core/pills';
-import { cleanNoteKind, DEFAULT_NOTE_PILLS, formatNote, NOTE_IDEAS, noteDef, ratingWord, validNote } from '@/core/notes';
+import { cleanNoteKind, DEFAULT_NOTE_PILLS, formatNote, NOTE_IDEAS, NOTE_KINDS, noteDef, ratingWord, validNote } from '@/core/notes';
 import { useStore } from '@/data/store';
 
 import { Button } from './Button';
@@ -39,8 +39,10 @@ export function Notes({ day, log, compact }: { day: string; log: DayLog | undefi
   const pills = keys.map((k) => ({ key: k, label: noteDef(k).label, sub: latest(k) }));
   const choose = (k: string) => { setKind(k); setOpen(true); setRating(null); setText(''); setMsg(''); setDone(''); setAdding(false); };
   const addPill = (raw: string) => {
-    const k = cleanNoteKind(raw);
-    if (!k) return;
+    const typed = cleanNoteKind(raw);
+    if (!typed) return;
+    // a built-in (Note, Hunger, Energy, Mood) comes back as itself, not as a new rated pill
+    const k = NOTE_KINDS.find((d) => d.label.toLowerCase() === typed.toLowerCase())?.kind ?? typed;
     const same = keys.find((x) => noteDef(x).label.toLowerCase() === k.toLowerCase());
     if (!same) setPills([...keys, k]);
     setName('');
@@ -58,7 +60,7 @@ export function Notes({ day, log, compact }: { day: string; log: DayLog | undefi
     setText('');
     setOpen(false);
   };
-  const ideas = NOTE_IDEAS.filter((i) => !keys.some((k) => noteDef(k).label.toLowerCase() === i.toLowerCase()));
+  const ideas = [...NOTE_KINDS.map((d) => d.label), ...NOTE_IDEAS].filter((i) => !keys.some((k) => noteDef(k).label.toLowerCase() === i.toLowerCase()));
 
   return (
     <>
