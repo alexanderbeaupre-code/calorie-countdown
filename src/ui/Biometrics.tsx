@@ -7,7 +7,7 @@ import { pillList } from '@/core/pills';
 import { useStore } from '@/data/store';
 
 import { Button } from './Button';
-import { hhmm, SwipeRow, TimeInput, TimeMark, withTime } from './LogList';
+import { BLOCK, hhmm, PAGE_BLOCK, SwipeRow, TimeInput, TimeMark, withTime } from './LogList';
 import { PillTabs } from './PillTabs';
 import { C, hov, s } from './theme';
 
@@ -78,6 +78,18 @@ export function Biometrics({ day, today, compact }: { day: string; today: DayLog
           ))}
         </View>
       )}
+      {open && <View style={{ backgroundColor: C.field, borderRadius: 12, padding: 10, gap: 8, marginTop: 10 }}>
+      <Text style={[s.dim, { color: C.blue, fontWeight: '600' }]}>{def.label}</Text>
+      <View style={s.row}>
+        <TextInput value={v} onChangeText={setV} keyboardType="decimal-pad" onSubmitEditing={save} placeholderTextColor={C.dim}
+          placeholder={def.second ? 'Systolic' : kind === 'weight' ? 'Today’s weight' : def.label} accessibilityLabel={def.second ? 'Systolic' : def.label} style={s.input} />
+        {def.second && (
+          <TextInput value={v2} onChangeText={setV2} keyboardType="number-pad" onSubmitEditing={save} placeholder="Diastolic" placeholderTextColor={C.dim} accessibilityLabel="Diastolic" style={s.input} />
+        )}
+        <Text style={[s.dim, { minWidth: 36 }]}>{def.unit}</Text>
+      </View>
+      <Button label={v.trim() ? `Save ${v.trim()}${def.second && v2.trim() ? `/${v2.trim()}` : ''}${def.unit === '%' ? '%' : ` ${def.unit}`}` : 'Save'} primary tone="bio" disabled={!v.trim()} onPress={save} />
+      </View>}
       <View style={[s.row, { marginTop: 8 }]}>
         <TextInput value={q} onChangeText={setQ} placeholder="Search biometrics (e.g. blood pressure)" placeholderTextColor={C.dim}
           style={s.input} autoCorrect={false} accessibilityLabel="Search biometrics" />
@@ -89,32 +101,20 @@ export function Biometrics({ day, today, compact }: { day: string; today: DayLog
           <Text style={s.dim}>{b.unit}</Text>
         </Pressable>
       ))}
-      {open && <>
-      <Text style={[s.dim, { marginTop: 10, marginBottom: 4, color: C.blue, fontWeight: '600' }]}>{def.label}</Text>
-      <View style={s.row}>
-        <TextInput value={v} onChangeText={setV} keyboardType="decimal-pad" onSubmitEditing={save} placeholderTextColor={C.dim}
-          placeholder={def.second ? 'Systolic' : kind === 'weight' ? 'Today’s weight' : def.label} accessibilityLabel={def.second ? 'Systolic' : def.label} style={s.input} />
-        {def.second && (
-          <TextInput value={v2} onChangeText={setV2} keyboardType="number-pad" onSubmitEditing={save} placeholder="Diastolic" placeholderTextColor={C.dim} accessibilityLabel="Diastolic" style={s.input} />
-        )}
-        <Text style={[s.dim, { minWidth: 36 }]}>{def.unit}</Text>
-        <Button label="Save" onPress={save} style={{ borderColor: C.blue }} textStyle={{ color: C.blue }} />
-      </View>
-      </>}
       {!!note && <Text style={[s.dim, { marginTop: 6 }]}>{note}</Text>}
 
-      {!compact && <BioRows day={day} log={today} />}
+      {!compact && <BioRows day={day} log={today} onPage />}
     </>
   );
 }
 
 /** The day's weigh-in and readings, each with a remove button. */
-export function BioRows({ day, log }: { day: string; log: DayLog | undefined }) {
+export function BioRows({ day, log, onPage }: { day: string; log: DayLog | undefined; onPage?: boolean }) {
   const { removeReading, removeWeight, editWeight, editReading } = useStore();
   const readings = [...(log?.bio ?? [])].sort((a, b) => a.at - b.at);
   if (!log?.weightLb && !readings.length) return null;
   return (
-    <View style={{ backgroundColor: C.bg, borderRadius: 12, overflow: 'hidden', marginTop: 8 }}>
+    <View style={onPage ? PAGE_BLOCK : BLOCK}>
       {log?.weightLb ? (
         <SwipeRow title="Weight" label="Weight" at={log.weighedAt} timeSet={log.weighTimeSet} value={`${log.weightLb} lb`} color={C.blue} inset
           onRemove={() => removeWeight(day)}
@@ -166,7 +166,7 @@ function ValueEditor({ first, second, unit, at, timeSet, valid, onSave, onCancel
         <TimeMark set={timeSet || (!!at && time !== hhmm(at))} />
       </View>
       <View style={s.row}>
-        <Button label="Save" primary disabled={!ok} onPress={save} />
+        <Button label="Save" primary tone="bio" disabled={!ok} onPress={save} style={{ flex: 1 }} />
         <Button label="Cancel" onPress={onCancel} />
       </View>
     </View>

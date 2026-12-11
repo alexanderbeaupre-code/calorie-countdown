@@ -2,10 +2,10 @@ import { Pressable, Text, type StyleProp, type TextStyle, type ViewStyle } from 
 
 import { C, hov, s } from './theme';
 
-/** Food actions are red, exercise (and everything else) green. */
-export type Tone = 'food' | 'move';
-const accent = (tone?: Tone) => (tone === 'food' ? C.coral : C.glow);
-const soft = (tone?: Tone) => (tone === 'food' ? C.coralSoft : C.glowSoft);
+/** Food actions are red, biometrics blue, notes yellow, exercise (and everything else) green. */
+export type Tone = 'food' | 'move' | 'bio' | 'note';
+const accent = (tone?: Tone) => (tone === 'food' ? C.coral : tone === 'bio' ? C.blue : tone === 'note' ? C.yellow : C.glow);
+const soft = (tone?: Tone) => (tone === 'food' ? C.coralSoft : tone === 'bio' ? C.blueSoft : tone === 'note' ? C.yellowSoft : C.glowSoft);
 
 type Props = {
   label: string;

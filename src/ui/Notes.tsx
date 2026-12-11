@@ -7,7 +7,7 @@ import { cleanNoteKind, DEFAULT_NOTE_PILLS, formatNote, NOTE_IDEAS, noteDef, rat
 import { useStore } from '@/data/store';
 
 import { Button } from './Button';
-import { hhmm, SwipeRow, TimeInput, TimeMark, withTime } from './LogList';
+import { BLOCK, hhmm, PAGE_BLOCK, SwipeRow, TimeInput, TimeMark, withTime } from './LogList';
 import { PillTabs } from './PillTabs';
 import { C, hov, s } from './theme';
 
@@ -87,8 +87,8 @@ export function Notes({ day, log, compact }: { day: string; log: DayLog | undefi
         </View>
       )}
 
-      {open && <>
-      <Text style={[s.dim, { marginTop: 10, marginBottom: 6, color: C.yellow, fontWeight: '600' }]}>
+      {open && <View style={{ backgroundColor: C.field, borderRadius: 12, padding: 10, gap: 8, marginTop: 10 }}>
+      <Text style={[s.dim, { color: C.yellow, fontWeight: '600' }]}>
         {def.label}{def.rating && rating ? ` · ${ratingWord(kind, rating)}` : ''}
       </Text>
       {def.rating && (
@@ -110,28 +110,28 @@ export function Notes({ day, log, compact }: { day: string; log: DayLog | undefi
           </View>
         </>
       )}
-      <View style={[s.row, { marginTop: 8, alignItems: 'flex-end' }]}>
+      <View style={s.row}>
         <TextInput value={text} onChangeText={setText} maxLength={2000} multiline={!def.rating} placeholderTextColor={C.dim}
           placeholder={def.rating ? 'Add a short note (optional)' : 'What’s on your mind? e.g. Skipped snack, long meeting'}
           accessibilityLabel={def.rating ? `${def.label} note` : 'Note'} style={[s.input, !def.rating && { minHeight: 64, textAlignVertical: 'top', paddingTop: 10 }]}
           onSubmitEditing={def.rating ? save : undefined} />
-        <Button label="Save" onPress={save} style={{ borderColor: C.yellow }} textStyle={{ color: C.yellow }} />
       </View>
-      </>}
+      <Button label={def.rating ? `Save ${def.label.toLowerCase()}` : 'Save note'} primary tone="note" disabled={def.rating ? !rating : !text.trim()} onPress={save} />
+      </View>}
       {!!msg && <Text style={[s.dim, { marginTop: 6 }]}>{msg}</Text>}
 
-      {!compact && <NoteRows day={day} log={log} />}
+      {!compact && <NoteRows day={day} log={log} onPage />}
     </>
   );
 }
 
 /** The day's notes, newest first, each with a remove button. */
-export function NoteRows({ day, log }: { day: string; log: DayLog | undefined }) {
+export function NoteRows({ day, log, onPage }: { day: string; log: DayLog | undefined; onPage?: boolean }) {
   const { removeNote, editNote } = useStore();
   const notes = [...(log?.notes ?? [])].sort((a, b) => a.at - b.at);
   if (!notes.length) return null;
   return (
-    <View style={{ backgroundColor: C.bg, borderRadius: 12, overflow: 'hidden', marginTop: 8 }}>
+    <View style={onPage ? PAGE_BLOCK : BLOCK}>
       {notes.map((n) => {
         const d = noteDef(n.kind);
         const words = [n.rating ? ratingWord(n.kind, n.rating) : '', n.text.trim()].filter(Boolean).join(' · ');
@@ -180,7 +180,7 @@ function NoteEditor({ kind, rating, text, at, timeSet, onSave, onCancel }: {
         <TimeMark set={timeSet || time !== hhmm(at)} />
       </View>
       <View style={s.row}>
-        <Button label="Save" primary disabled={!ok} onPress={save} />
+        <Button label="Save" primary tone="note" disabled={!ok} onPress={save} style={{ flex: 1 }} />
         <Button label="Cancel" onPress={onCancel} />
       </View>
     </View>
