@@ -51,14 +51,14 @@ export type Profile = {
 };
 export type BurnMode = 'measured' | 'formula' | 'manual';
 
-/** Built-in meals are breakfast, lunch, dinner and snack; users can add their own (e.g. "dessert"). */
+/** Built-in meals are breakfast, lunch, snack and dinner (the meal rhythm's order); users can add their own (e.g. "dessert"). */
 export type Meal = string;
 export type MealDef = { value: Meal; label: string };
 export const MEALS: MealDef[] = [
   { value: 'breakfast', label: 'Breakfast' },
   { value: 'lunch', label: 'Lunch' },
-  { value: 'dinner', label: 'Dinner' },
   { value: 'snack', label: 'Snack' },
+  { value: 'dinner', label: 'Dinner' },
 ];
 /** Built-in meals followed by the user's own. */
 export const allMeals = (custom: MealDef[] = []): MealDef[] => [...MEALS, ...custom.filter((c) => !MEALS.some((m) => m.value === c.value))];
@@ -93,6 +93,7 @@ export type Recipe = { id: string; name: string; items: RecipeItem[] };
 export type DayLog = {
   entries: Entry[];
   weightLb?: number; // weigh-in for that day, if any
+  weighedAt?: number | null; // when it was taken (older weigh-ins have none)
   /** For a day with no food logged: 'fast' = really ate nothing; 'skip' = leave it out instead of assuming maintenance. */
   status?: DayStatus;
   /** Biometric readings that day other than weight (body fat, blood pressure, ...). */

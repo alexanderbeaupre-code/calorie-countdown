@@ -85,7 +85,8 @@ export function ExerciseSearch({ day }: { day?: string }) {
   return (
     <View style={{ gap: 8 }}>
       <PillTabs pills={pills} value={pick} onChange={(key) => { setPick(pick === key ? null : key); setOpen(null); setQ(''); setAdded(''); setAdding(false); }} color={C.glow} soft={C.glowSoft}
-        onAdd={() => { setAdding(!adding); setPick(null); }} adding={adding} />
+        onAdd={() => { setAdding(!adding); setPick(null); }} adding={adding}
+        removable={mine} onRemove={(k) => { setPrefs({ movePills: mine.filter((x) => x !== k) }); if (k === pick) setPick(null); }} />
       {adding && (
         <View style={{ gap: 6, backgroundColor: C.field, borderRadius: 12, padding: 10 }}>
           <TextInput value={aq} onChangeText={setAq} placeholder="Add a favorite (e.g. swim)" placeholderTextColor={C.dim} style={[s.input, { flex: 0 }]} autoFocus accessibilityLabel="Find an exercise to add" />
@@ -98,11 +99,6 @@ export function ExerciseSearch({ day }: { day?: string }) {
             ))}
           </View>
         </View>
-      )}
-      {pick && mine.includes(pick) && (
-        <Pressable onPress={() => { setPrefs({ movePills: mine.filter((x) => x !== pick) }); setPick(null); }} accessibilityRole="button" style={{ alignSelf: 'flex-start', minHeight: 32, justifyContent: 'center' }}>
-          <Text style={s.dim}>Remove “{pickEx?.name}” from favorites</Text>
-        </Pressable>
       )}
       {pickEx && <ExercisePicker key={pickEx.key} ex={pickEx} day={day} onDone={done} />}
       <View style={s.row}>
