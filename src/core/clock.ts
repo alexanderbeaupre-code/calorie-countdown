@@ -42,6 +42,9 @@ export type Profile = {
   pastPhases?: Phase[];
   /** Meals closed on `day` (Next meal clock): their leftover or overage moves to the meals still ahead. */
   closedMeals?: { day: string; keys: string[] } | null;
+  /** Quick-pick pills added to Move and Biometrics (the defaults always show). */
+  movePills?: string[];
+  bioPills?: string[];
 };
 export type BurnMode = 'measured' | 'formula' | 'manual';
 
