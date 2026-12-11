@@ -69,9 +69,10 @@ test('bulk: banks surplus, negative daily targets, and its own cap', async () =>
 test('goal mode: daily deficit worked out from goal weight and date', async () => {
   const { checkGoal, goalDeficit, impliedGoalDate } = await import('../src/core/plan.ts');
   const p: Profile = { ...base, goalLb: 155, goalDate: '2027-03-09' }; // 10 lb, 90 days from Dec 10
-  assert.equal(goalDeficit(p, {}, '2026-12-10'), Math.round((10 * 3500) / 90)); // 389
-  assert.equal(goalDeficit(p, { '2026-12-20': 160 }, '2026-12-21'), Math.round((5 * 3500) / 79)); // trend weight counts
-  assert.equal(goalDeficit(p, { '2026-12-20': 154 }, '2026-12-21'), 0); // already there
+  assert.equal(goalDeficit(p, {}, '2026-12-10'), Math.round((10 * 3500) / 90)); // 389, from the profile weight
+  const w = (lb: number) => ({ entries: [], weightLb: lb });
+  assert.equal(goalDeficit(p, { '2025-09-18': w(176.2), '2026-12-20': w(160) }, '2026-12-21'), Math.round((5 * 3500) / 79)); // latest weigh-in wins
+  assert.equal(goalDeficit(p, { '2026-12-20': w(154) }, '2026-12-21'), 0); // already there
   assert.equal(goalDeficit({ ...base, goalDate: null }, {}, '2026-12-10'), 500); // older profiles keep their fixed deficit
   assert.equal(checkGoal(base, 155, '2027-03-09', 165, '2026-12-10').ok, true);
   const fast = checkGoal(base, 150, '2027-01-01', 165, '2026-12-10');

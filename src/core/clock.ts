@@ -323,6 +323,13 @@ export function calibrateBurn(days: Days, todayKey: string, window = 28) {
  * subtracts each day's deficit since that weigh-in (logged if food was logged, the
  * target otherwise) and today's deficit so far.
  */
+/** The most recent weigh-in on or before day `k` (falls back to the profile weight). */
+export function latestWeight(p: Pick<Profile, 'weightLb'>, days: Days, k: string): { lb: number; day: string | null } {
+  let best: string | null = null;
+  for (const d of Object.keys(days)) if (d <= k && days[d].weightLb && (!best || d > best)) best = d;
+  return best ? { lb: days[best].weightLb!, day: best } : { lb: p.weightLb, day: null };
+}
+
 export function overallClock(p: Profile, days: Days, now: Date) {
   const tk = todayKey(p, now);
   const trend = trendWeights(days);
@@ -330,7 +337,8 @@ export function overallClock(p: Profile, days: Days, now: Date) {
     .filter((k) => days[k].weightLb)
     .sort();
   const last = weighKeys[weighKeys.length - 1];
-  const fromLb = last && trend[last] != null ? trend[last] : p.weightLb;
+  // Start from the latest actual weigh-in (today's entry wins), not the smoothed trend
+  const fromLb = last ? days[last].weightLb! : p.weightLb;
   let since = 0;
   if (last) {
     for (let k = addDays(last, 1); k < tk; k = addDays(k, 1)) {

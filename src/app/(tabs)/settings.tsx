@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { addDays, checkProfile, checkStats, dailyBurn, formulaBurn, KCAL_PER_LB, parseKey, todayKey, trendWeights, type Profile, type Sex } from '@/core/clock';
+import { addDays, checkProfile, checkStats, dailyBurn, formulaBurn, KCAL_PER_LB, parseKey, todayKey, latestWeight, type Profile, type Sex } from '@/core/clock';
 import { checkGoal, checkPhase, daysInclusive, impliedGoalDate, phaseKind, type Phase, type PhaseKind, type Plan } from '@/core/plan';
 import { useStore } from '@/data/store';
 import { supabase } from '@/lib/supabase';
@@ -98,9 +98,7 @@ function PlanSection() {
           replacing={live && kindOf !== phaseChoice ? ph : null}
           onCancel={hasThis ? () => setEditing(false) : undefined}
           onSave={(next) => {
-            const trend = trendWeights(days);
-            const latest = Object.keys(trend).filter((k) => k <= todayK).sort().pop();
-            setPlan(phaseChoice, { ...next, kind: phaseChoice, startWeightLb: hasThis ? ph!.startWeightLb : latest ? trend[latest] : p.weightLb });
+            setPlan(phaseChoice, { ...next, kind: phaseChoice, startWeightLb: hasThis ? ph!.startWeightLb : latestWeight(p, days, todayK).lb });
             setEditing(false);
           }}
         />
@@ -113,9 +111,9 @@ function PlanSection() {
 function GoalForm({ onSaved }: { onSaved: () => void }) {
   const { profile: p, days, setGoal } = useStore();
   const todayK = todayKey(p);
-  const trend = trendWeights(days);
-  const latest = Object.keys(trend).filter((k) => k <= todayK).sort().pop();
-  const from = latest ? trend[latest] : p?.weightLb ?? 0;
+  // From the latest actual weigh-in (today's entry wins over older imported ones)
+  const last = p ? latestWeight(p, days, todayK) : { lb: 0, day: null };
+  const from = last.lb;
   const [goal, setGoalLb] = useState(p ? String(p.goalLb) : '');
   const [date, setDate] = useState(p?.goalDate ?? (p ? impliedGoalDate(p, from, todayK) : addDays(todayK, 83)));
   const [msg, setMsg] = useState('');
@@ -136,7 +134,7 @@ function GoalForm({ onSaved }: { onSaved: () => void }) {
             <Text style={s.dim}>daily deficit</Text>
           </View>
           <Text style={[s.dim, { flex: 1, minWidth: 180 }]}>
-            {(from - g).toFixed(1)} lb from your {latest ? 'trend' : 'current'} weight of {from.toFixed(1)} over {check.days} days: about {((check.perDay * 7) / KCAL_PER_LB).toFixed(1)} lb a week,
+            {(from - g).toFixed(1)} lb from your {last.day === todayK ? 'weight today' : last.day ? `last weigh-in (${parseKey(last.day).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })})` : 'current weight'} of {from.toFixed(1)} over {check.days} days: about {((check.perDay * 7) / KCAL_PER_LB).toFixed(1)} lb a week,
             eating about {fmt(dailyBurn(p) - check.perDay)} a day.
           </Text>
         </View>

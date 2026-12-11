@@ -11,7 +11,7 @@
  * The phase is stored separately from the mode, so switching modes never ends a phase.
  */
 import {
-  addDays, dailyBurn, endOfDayAssumed, KCAL_PER_LB, maxDeficit, minGoalLb, minIntake, parseKey, todayClock, trendWeights,
+  addDays, dailyBurn, endOfDayAssumed, KCAL_PER_LB, maxDeficit, latestWeight, minGoalLb, minIntake, parseKey, todayClock,
   type Days, type Profile,
 } from './clock.ts';
 
@@ -129,22 +129,15 @@ export function phaseProgress(p: Profile, days: Days, todayK: string, now: Date)
 }
 export const cutProgress = phaseProgress;
 
-/** Trend weight on or before day `k` (falls back to the profile weight). */
-function weightOn(p: Profile, trend: Record<string, number>, k: string) {
-  let best: string | null = null;
-  for (const d of Object.keys(trend)) if (d <= k && (!best || d > best)) best = d;
-  return best ? trend[best] : p.weightLb;
-}
-
 /**
- * Goal mode's daily deficit on day `k`: what's left to the goal weight (from the trend weight that
- * day) spread over the days left to the goal date, within the safety cap. Without a goal date it
+ * Goal mode's daily deficit on day `k`: what's left to the goal weight (from the latest weigh-in on
+ * or before that day) spread over the days left to the goal date, within the safety cap. Without a goal date it
  * falls back to the fixed deficit from older versions.
  */
-export function goalDeficit(p: Profile, trend: Record<string, number>, k: string): number {
+export function goalDeficit(p: Profile, days: Days, k: string): number {
   if (!p.goalDate || !validKey(p.goalDate)) return p.deficitTarget;
   const left = daysInclusive(k, p.goalDate);
-  const lb = weightOn(p, trend, k) - p.goalLb;
+  const lb = latestWeight(p, days, k).lb - p.goalLb;
   if (left < 1 || lb <= 0) return 0;
   return Math.max(0, Math.min(dailyCap(p), Math.round((lb * KCAL_PER_LB) / left)));
 }
@@ -174,18 +167,17 @@ export function impliedGoalDate(p: Profile, fromWeightLb: number, todayK: string
 }
 
 /** The deficit target in force on day `k` (negative = a surplus target). */
-export function targetOn(p: Profile, k: string, phaseTargets: Record<string, number> | null, trend: Record<string, number> = {}): number {
+export function targetOn(p: Profile, k: string, phaseTargets: Record<string, number> | null, days: Days = {}): number {
   const plan = activePlan(p, k);
   if (plan === 'maintain') return 0;
   if (plan === 'cut' || plan === 'bulk') return phaseTargets?.[k] ?? 0;
-  return goalDeficit(p, trend, k);
+  return goalDeficit(p, days, k);
 }
 
 /** Targets for any day, computed once per render. */
 export function planTargets(p: Profile, days: Days, todayK: string, now: Date) {
   const phase = phaseProgress(p, days, todayK, now);
   const t = phase?.targets ?? null;
-  const trend = trendWeights(days);
-  const on = (k: string) => targetOn(p, k, t, trend);
-  return { cut: phase, phase, trend, targetOn: on, profileOn: (k: string) => ({ ...p, deficitTarget: on(k) }) };
+  const on = (k: string) => targetOn(p, k, t, days);
+  return { cut: phase, phase, targetOn: on, profileOn: (k: string) => ({ ...p, deficitTarget: on(k) }) };
 }
