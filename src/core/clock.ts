@@ -28,6 +28,7 @@ export type Profile = {
   dayStartHour?: number; // the clock resets at this hour (0 = midnight, up to 6am)
   kitchenClose?: number | null; // stop-eating time, minutes after midnight; null = off
   plan?: Plan; // what the clock aims for; default 'goal'
+  goalDate?: string | null; // goal mode: reach goalLb by this day; the daily deficit is worked out from it
   phase?: Phase | null; // the current or last cut
 };
 
@@ -73,7 +74,10 @@ export type Recipe = { id: string; name: string; items: RecipeItem[] };
 export type DayLog = {
   entries: Entry[];
   weightLb?: number; // weigh-in for that day, if any
+  /** For a day with no food logged: 'fast' = really ate nothing; 'skip' = leave it out instead of assuming maintenance. */
+  status?: DayStatus;
 };
+export type DayStatus = 'fast' | 'skip';
 
 /** Map of local date key (YYYY-MM-DD) to that day's log. */
 export type Days = Record<string, DayLog>;
@@ -159,6 +163,14 @@ export type ProfileCheck =
   | { ok: true; burn: number; note?: string }
   | { ok: false; burn: number; reason: string };
 
+/** Body stats only (used when the goal is set separately, in Settings > Mode). */
+export function checkStats(p: Pick<Profile, 'weightLb' | 'heightIn' | 'age'>) {
+  if (!(p.weightLb > 50 && p.weightLb < 1000 && p.heightIn > 36 && p.heightIn < 108 && p.age >= 18 && p.age <= 120)) {
+    return { ok: false as const, reason: 'Fill in every field. Calorie Countdown is for adults 18 and over.' };
+  }
+  return { ok: true as const };
+}
+
 /** Safety rules for a profile. The app refuses to save one that fails. */
 export function checkProfile(p: Profile): ProfileCheck {
   const burn = dailyBurn(p);
@@ -210,6 +222,18 @@ export function dayGrade(value: number, target: number): DayGrade {
 /** The real deficit (negative) or surplus (positive) against burn, from the clock's value. */
 export const netVsBurn = (value: number, target: number) => value - target;
 
+/**
+ * A finished day's final clock value for display: what was logged, or, for a day with nothing
+ * logged, maintenance (eating exactly your burn, so the clock ends at the target). `assumed` marks
+ * the guess. Days marked 'skip' stay empty.
+ */
+export function endOfDayAssumed(p: Profile, d: DayLog | undefined): { value: number; assumed: boolean } | null {
+  const v = endOfDayLogged(p, d);
+  if (v != null) return { value: v, assumed: false };
+  if (d?.status === 'skip') return null;
+  return { value: p.deficitTarget - exercised(d), assumed: true };
+}
+
 /* ---------------- the daily clock ---------------- */
 
 /**
@@ -231,7 +255,7 @@ export function todayClock(p: Profile, today: DayLog | undefined, now: Date) {
 
 /** Final clock number of a finished day, from what was logged. Null if no food was logged. */
 export function endOfDayLogged(p: Profile, d: DayLog | undefined): number | null {
-  if (!hasFood(d)) return null;
+  if (!hasFood(d) && d?.status !== 'fast') return null; // a fast counts as a logged day with nothing eaten
   return p.deficitTarget - (dailyBurn(p) + exercised(d) - eaten(d));
 }
 

@@ -11,7 +11,7 @@
  * The phase is stored separately from the mode, so switching modes never ends a phase.
  */
 import {
-  addDays, dailyBurn, endOfDayLogged, KCAL_PER_LB, maxDeficit, minIntake, parseKey, todayClock,
+  addDays, dailyBurn, endOfDayAssumed, KCAL_PER_LB, maxDeficit, minGoalLb, minIntake, parseKey, todayClock, trendWeights,
   type Days, type Profile,
 } from './clock.ts';
 
@@ -83,8 +83,8 @@ export type PhaseProgress = {
 
 /**
  * Daily targets (signed deficit targets: positive for a cut, negative for a bulk) for every day of
- * the phase up to `todayK`, plus live progress. Past days count what was logged; days with no food
- * logged count as 0.
+ * the phase up to `todayK`, plus live progress. Past days count what was logged; days with nothing
+ * logged count as maintenance, and fast days as a full day's burn.
  */
 export function phaseProgress(p: Profile, days: Days, todayK: string, now: Date): { targets: Record<string, number>; progress: PhaseProgress } | null {
   const ph = p.phase;
@@ -102,8 +102,9 @@ export function phaseProgress(p: Profile, days: Days, todayK: string, now: Date)
     const left = n - i;
     targets[k] = sign * Math.max(0, Math.min(cap, Math.round((total - banked) / left)));
     if (k < todayK) {
-      const v = endOfDayLogged({ ...p, deficitTarget: 0 }, days[k]);
-      if (v != null) banked += sign * -v; // value with target 0 is −(deficit)
+      // Unlogged days count as maintenance (plus any logged exercise); 'skip' days count as 0
+      const v = endOfDayAssumed({ ...p, deficitTarget: 0 }, days[k]);
+      if (v != null) banked += sign * -v.value; // value with target 0 is −(deficit)
     }
   }
   const inPhase = todayK >= ph.start && todayK <= ph.end;
@@ -128,17 +129,63 @@ export function phaseProgress(p: Profile, days: Days, todayK: string, now: Date)
 }
 export const cutProgress = phaseProgress;
 
+/** Trend weight on or before day `k` (falls back to the profile weight). */
+function weightOn(p: Profile, trend: Record<string, number>, k: string) {
+  let best: string | null = null;
+  for (const d of Object.keys(trend)) if (d <= k && (!best || d > best)) best = d;
+  return best ? trend[best] : p.weightLb;
+}
+
+/**
+ * Goal mode's daily deficit on day `k`: what's left to the goal weight (from the trend weight that
+ * day) spread over the days left to the goal date, within the safety cap. Without a goal date it
+ * falls back to the fixed deficit from older versions.
+ */
+export function goalDeficit(p: Profile, trend: Record<string, number>, k: string): number {
+  if (!p.goalDate || !validKey(p.goalDate)) return p.deficitTarget;
+  const left = daysInclusive(k, p.goalDate);
+  const lb = weightOn(p, trend, k) - p.goalLb;
+  if (left < 1 || lb <= 0) return 0;
+  return Math.max(0, Math.min(dailyCap(p), Math.round((lb * KCAL_PER_LB) / left)));
+}
+
+/** Check a goal weight and date: the pace it needs must be within the safety cap. */
+export function checkGoal(p: Profile, goalLb: number, goalDate: string, fromWeightLb: number, todayK: string) {
+  if (!validKey(goalDate)) return { ok: false as const, reason: 'Pick a goal date.' };
+  if (!(goalLb > 0) || goalLb >= fromWeightLb) return { ok: false as const, reason: 'Set a goal weight below your current weight.' };
+  const floor = minGoalLb(p.heightIn);
+  if (goalLb < floor) return { ok: false as const, reason: `For your height, a goal under ${floor} lb would be underweight (BMI below 18.5).` };
+  const left = daysInclusive(todayK, goalDate);
+  if (left < 7) return { ok: false as const, reason: 'Pick a goal date at least a week away.' };
+  const perDay = Math.round(((fromWeightLb - goalLb) * KCAL_PER_LB) / left);
+  const cap = dailyCap({ ...p, goalLb });
+  if (perDay > cap) {
+    const earliest = addDays(todayK, Math.ceil(((fromWeightLb - goalLb) * KCAL_PER_LB) / Math.max(cap, 1)) - 1);
+    return { ok: false as const, reason: `That needs about ${K(perDay)} a day, more than the ${K(cap)} a day the safety limits allow. The earliest safe date is ${earliest}.`, earliest };
+  }
+  return { ok: true as const, perDay, days: left };
+}
+
+/** A goal date that matches an older fixed deficit, for profiles saved before goal dates existed. */
+export function impliedGoalDate(p: Profile, fromWeightLb: number, todayK: string) {
+  const lb = fromWeightLb - p.goalLb;
+  if (lb <= 0 || !(p.deficitTarget > 0)) return addDays(todayK, 84);
+  return addDays(todayK, Math.max(7, Math.ceil((lb * KCAL_PER_LB) / p.deficitTarget)) - 1);
+}
+
 /** The deficit target in force on day `k` (negative = a surplus target). */
-export function targetOn(p: Profile, k: string, phaseTargets: Record<string, number> | null): number {
+export function targetOn(p: Profile, k: string, phaseTargets: Record<string, number> | null, trend: Record<string, number> = {}): number {
   const plan = activePlan(p, k);
   if (plan === 'maintain') return 0;
   if (plan === 'cut' || plan === 'bulk') return phaseTargets?.[k] ?? 0;
-  return p.deficitTarget;
+  return goalDeficit(p, trend, k);
 }
 
 /** Targets for any day, computed once per render. */
 export function planTargets(p: Profile, days: Days, todayK: string, now: Date) {
   const phase = phaseProgress(p, days, todayK, now);
   const t = phase?.targets ?? null;
-  return { cut: phase, phase, targetOn: (k: string) => targetOn(p, k, t), profileOn: (k: string) => ({ ...p, deficitTarget: targetOn(p, k, t) }) };
+  const trend = trendWeights(days);
+  const on = (k: string) => targetOn(p, k, t, trend);
+  return { cut: phase, phase, trend, targetOn: on, profileOn: (k: string) => ({ ...p, deficitTarget: on(k) }) };
 }

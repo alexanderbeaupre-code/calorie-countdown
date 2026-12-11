@@ -3,7 +3,7 @@ import { Pressable, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import {
-  addDays, calibrateBurn, dailyBurn, dayGrade, netVsBurn, dayKey, todayKey, eaten, endOfDayLogged, endOfDayScale, exercised, hasFood, allMeals, mealTotals, parseKey,
+  addDays, calibrateBurn, dailyBurn, endOfDayAssumed, dayGrade, netVsBurn, dayKey, todayKey, eaten, endOfDayLogged, endOfDayScale, exercised, hasFood, allMeals, mealTotals, parseKey,
   todayClock, trendWeights, type Days, type Profile,
 } from '@/core/clock';
 import { activePlan, planTargets } from '@/core/plan';
@@ -20,8 +20,11 @@ function finalValue(p: Profile, days: Days, trend: Record<string, number>, k: st
     const v = endOfDayScale(p, trend, k);
     if (v != null) return v;
   }
-  return endOfDayLogged(p, days[k]);
+  return endOfDayAssumed(p, days[k])?.value ?? null;
 }
+
+/** A finished day with nothing logged, counted as maintenance. */
+const isAssumed = (days: Days, k: string, todayK: string) => k < todayK && !hasFood(days[k]) && !days[k]?.status;
 
 const short = (v: number) => {
   const a = Math.abs(v);
@@ -38,7 +41,7 @@ function tone(v: number | null, target: number) {
 
 export default function CalendarScreen() {
   useThemeMode(); // re-render on light/dark switch
-  const { profile, days, applyBurn, meals } = useStore();
+  const { profile, days, applyBurn, meals, setDayStatus } = useStore();
   const now = new Date();
   const todayK = todayKey(profile, now);
   const [month, setMonth] = useState(() => new Date(now.getFullYear(), now.getMonth(), 1));
@@ -111,7 +114,20 @@ export default function CalendarScreen() {
   if (lv != null && sv != null) {
     const g = sv - lv;
     note = Math.abs(g) < 150 ? 'The scale agrees with what you logged.' : g > 0 ? `The scale says this day went ${fmt(g)} worse than logged. Some food may have been missed, or your burn is lower than estimated.` : `The scale says this day went ${fmt(-g)} better than logged.`;
-  } else if (!isToday && sel < todayK && !hasFood(d)) note = 'No food logged. Weigh in on nearby days and the scale fills this day in.';
+  } else if (!isToday && sel < todayK && !hasFood(d))
+    note = d?.status === 'fast' ? 'Marked as a fast: nothing eaten, so the whole day’s burn counts.' : d?.status === 'skip' ? 'Left out: this day isn’t counted.' : 'Nothing logged, so this day counts as maintenance. Mark it below if that’s not right.';
+
+  // For a day with no food: maintenance (the default guess), a fast, or left out
+  const dayChoice = sel <= todayK && !hasFood(d) ? (
+    <View style={{ marginTop: 10, gap: 6 }}>
+      <Text style={s.dim}>{isToday ? 'Nothing eaten yet today' : 'No food logged'}. Count it as:</Text>
+      <Segmented
+        value={d?.status ?? 'maint'}
+        onChange={(v) => setDayStatus(sel, v === 'maint' ? null : v)}
+        options={[{ value: 'maint', label: 'Maintenance' }, { value: 'fast', label: 'Fasted' }, { value: 'skip', label: 'Don’t count' }]}
+      />
+    </View>
+  ) : null;
 
   return (
     <SafeAreaView style={s.screen} edges={['top']}>
@@ -138,7 +154,9 @@ export default function CalendarScreen() {
               if (!k) return <View key={i} style={{ flex: 1 }} />;
               const pk = pOn(k);
               const v = finalValue(pk, days, trend, k, view, todayK, now);
-              const t = tone(v, pk.deficitTarget);
+              const guess = view === 'logged' && isAssumed(days, k, todayK);
+              const t = guess ? { bg: C.field, line: C.line, fg: C.dim } : tone(v, pk.deficitTarget);
+              const fast = days[k]?.status === 'fast';
               const net = v != null ? netVsBurn(v, pk.deficitTarget) : null;
               const cutDay = ['cut', 'bulk'].includes(activePlan(profile, k)) && k <= todayK;
               const on = k === sel;
@@ -147,12 +165,12 @@ export default function CalendarScreen() {
                   key={k}
                   accessibilityLabel={`${parseKey(k).toDateString()}${net != null && v != null ? `, ${net <= 0 ? `deficit ${fmt(-net)}` : `surplus ${fmt(net)}`}, ${v <= 0 ? `${fmt(-v)} past goal` : `${fmt(v)} from goal`}` : ''}`}
                   onPress={() => setSel(k)}
-                  style={{ flex: 1, aspectRatio: 0.95, borderRadius: 10, borderWidth: on || k === todayK ? 2 : 1, borderColor: on ? C.ink : k === todayK ? C.glow : t.line, backgroundColor: t.bg, padding: 3, justifyContent: 'space-between', alignItems: 'center', opacity: v == null && k <= todayK ? 0.6 : 1 }}>
+                  style={{ flex: 1, aspectRatio: 0.95, borderRadius: 10, borderWidth: on || k === todayK ? 2 : 1, borderColor: on ? C.ink : k === todayK ? C.glow : t.line, backgroundColor: t.bg, padding: 3, justifyContent: 'space-between', alignItems: 'center', opacity: (v == null || guess) && k <= todayK ? 0.6 : 1 }}>
                   {cutDay && <View style={{ position: 'absolute', top: 2, right: 6, width: 14, height: 3, borderRadius: 2, backgroundColor: C.glow, opacity: 0.8 }} />}
                   <Text style={{ color: C.dim, fontSize: 11, alignSelf: 'flex-start' }}>{parseKey(k).getDate()}</Text>
                   <View style={{ alignItems: 'center' }}>
                     <Text numberOfLines={1} adjustsFontSizeToFit style={{ fontFamily: F.digits, color: t.fg, fontSize: 13 }}>{net != null ? short(net) : ''}</Text>
-                    <Text numberOfLines={1} adjustsFontSizeToFit style={{ color: C.dim, fontSize: 10, fontVariant: ['tabular-nums'] }}>{v != null && pk.deficitTarget ? short(v) : ''}</Text>
+                    <Text numberOfLines={1} adjustsFontSizeToFit style={{ color: C.dim, fontSize: 10, fontVariant: ['tabular-nums'] }}>{guess ? 'maint.' : fast ? 'fast' : v != null && pk.deficitTarget ? short(v) : ''}</Text>
                   </View>
                   <View style={{ width: 5, height: 5, borderRadius: 3, backgroundColor: days[k]?.weightLb ? C.ink : 'transparent' }} />
                 </Pressable>
@@ -171,7 +189,10 @@ export default function CalendarScreen() {
           {sel > todayK ? (
             <Text style={s.dim}>Not here yet.</Text>
           ) : !d || (!d.entries.length && !d.weightLb) ? (
-            <Text style={s.dim}>Nothing logged this day.</Text>
+            <>
+              <Text style={s.dim}>{note || 'Nothing logged this day.'}</Text>
+              {dayChoice}
+            </>
           ) : (
             <>
               {rows.map(([a, b]) => (
@@ -181,6 +202,7 @@ export default function CalendarScreen() {
                 </View>
               ))}
               {!!note && <Text style={[s.dim, { marginTop: 8 }]}>{note}</Text>}
+              {dayChoice}
             </>
           )}
         </View>

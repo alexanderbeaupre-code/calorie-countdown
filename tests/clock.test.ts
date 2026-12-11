@@ -135,3 +135,12 @@ test('day grade: goal, still a deficit, or surplus', async () => {
   assert.equal(dayGrade(0, 0), 'goal'); // maintenance: at or under burn
   assert.equal(netVsBurn(202, 500), -298);
 });
+
+test('unlogged days count as maintenance; fasts and skips override', async () => {
+  const { endOfDayAssumed, endOfDayLogged, dailyBurn } = await import('../src/core/clock.ts');
+  const burn = dailyBurn(P);
+  assert.deepEqual(endOfDayAssumed(P, undefined), { value: 300, assumed: true }); // maintenance: ends at the target
+  assert.deepEqual(endOfDayAssumed(P, { entries: [], status: 'skip' }), null);
+  assert.equal(endOfDayLogged(P, { entries: [], status: 'fast' }), 300 - burn); // ate nothing
+  assert.deepEqual(endOfDayAssumed(P, { entries: [{ id: 'w', kind: 'exercise', kcal: 200, label: '', at: 0 }] }), { value: 100, assumed: true });
+});

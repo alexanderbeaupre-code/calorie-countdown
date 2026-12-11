@@ -8,7 +8,7 @@
 import type { Session } from '@supabase/supabase-js';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
-import { mealForTime, mealId, MEALS, todayKey, type Days, type Entry, type Favorite, type Meal, type MealDef, type Profile, type Recipe } from '@/core/clock';
+import { mealForTime, mealId, MEALS, todayKey, type Days, type DayStatus, type Entry, type Favorite, type Meal, type MealDef, type Profile, type Recipe } from '@/core/clock';
 import { addNutrients, cleanNutrients, type Nutrients } from '@/core/nutrients';
 import type { CronometerImport } from '@/core/cronometer';
 import type { Phase, Plan } from '@/core/plan';
@@ -58,20 +58,20 @@ type ProfileRow = {
   user_id: string; weight_lb: number; goal_lb: number; height_in: number; age: number; sex: 'm' | 'f';
   activity: number; deficit_target: number; burn_override: number | null; clock_mode: ClockMode;
   day_start_hour?: number; kitchen_close?: number | null;
-  plan?: Plan; phase?: Phase | null;
+  plan?: Plan; phase?: Phase | null; goal_date?: string | null;
   favorites?: Favorite[]; recipes?: Recipe[]; history?: UsedFood[]; meals?: MealDef[];
 };
 const toRow = (userId: string, p: Profile, mode: ClockMode): ProfileRow => ({
   user_id: userId, weight_lb: p.weightLb, goal_lb: p.goalLb, height_in: p.heightIn, age: p.age, sex: p.sex,
   activity: p.activity, deficit_target: p.deficitTarget, burn_override: p.burnOverride, clock_mode: mode,
   day_start_hour: p.dayStartHour ?? 0, kitchen_close: p.kitchenClose ?? null,
-  plan: p.plan ?? 'goal', phase: p.phase ?? null,
+  plan: p.plan ?? 'goal', phase: p.phase ?? null, goal_date: p.goalDate ?? null,
 });
 const fromRow = (r: ProfileRow): Profile => ({
   weightLb: Number(r.weight_lb), goalLb: Number(r.goal_lb), heightIn: Number(r.height_in), age: r.age, sex: r.sex,
   activity: Number(r.activity), deficitTarget: r.deficit_target, burnOverride: r.burn_override,
   dayStartHour: r.day_start_hour ?? 0, kitchenClose: r.kitchen_close ?? null,
-  plan: r.plan ?? 'goal', phase: r.phase ?? null,
+  plan: r.plan ?? 'goal', phase: r.phase ?? null, goalDate: r.goal_date ?? null,
 });
 
 const PAGE = 1000;
@@ -90,13 +90,14 @@ async function fetchAll<T>(page: (from: number, to: number) => PromiseLike<{ dat
 async function pull(userId: string): Promise<Saved | null> {
   if (!supabase) return null;
   const sb = supabase;
-  const [p, e, w] = await Promise.all([
+  const [p, e, w, st] = await Promise.all([
     sb.from('profiles').select('*').eq('user_id', userId).maybeSingle(),
     // The API returns at most 1,000 rows per request, so page through everything
     fetchAll((from, to) => sb.from('entries').select('id,day,kind,kcal,label,logged_at,meal,nutrients,source').eq('user_id', userId).order('id').range(from, to)),
     fetchAll((from, to) => sb.from('weigh_ins').select('day,weight_lb').eq('user_id', userId).order('day').range(from, to)),
+    fetchAll((from, to) => sb.from('day_status').select('day,status').eq('user_id', userId).order('day').range(from, to)),
   ]);
-  if (p.error || e.error || w.error) throw p.error ?? e.error ?? w.error;
+  if (p.error || e.error || w.error || st.error) throw p.error ?? e.error ?? w.error ?? st.error;
   if (!p.data) return null;
   const days: Days = {};
   const day = (k: string) => (days[k] ??= { entries: [] });
@@ -104,6 +105,7 @@ async function pull(userId: string): Promise<Saved | null> {
     day(r.day).entries.push({ id: r.id, kind: r.kind, kcal: r.kcal, label: r.label, at: new Date(r.logged_at).getTime(), meal: r.meal ?? undefined, nutrients: cleanNutrients(r.nutrients), ...(r.source === 'cronometer' ? { source: 'cronometer' as const } : {}) });
   }
   for (const r of w.data ?? []) day(r.day).weightLb = Number(r.weight_lb);
+  for (const r of st.data ?? []) if (r.status === 'fast' || r.status === 'skip') day(r.day).status = r.status;
   const row = p.data as ProfileRow;
   return {
     v: 1, profile: fromRow(row), days, mode: row.clock_mode,
@@ -130,6 +132,10 @@ async function pushAll(userId: string, s: Saved) {
     .map(([day, d]) => ({ user_id: userId, day, weight_lb: d.weightLb! }));
   for (let i = 0; i < weighs.length; i += 500) {
     const { error } = await supabase.from('weigh_ins').upsert(weighs.slice(i, i + 500));
+    if (error) throw error;
+  }  const statuses = Object.entries(s.days).filter(([, d]) => d.status).map(([day, d]) => ({ user_id: userId, day, status: d.status! }));
+  if (statuses.length) {
+    const { error } = await supabase.from('day_status').upsert(statuses);
     if (error) throw error;
   }
 }
@@ -159,8 +165,12 @@ type Store = Saved & {
   importCronometer: (data: CronometerImport, opts: { skipLoggedDays: boolean }) => Promise<ImportResult>;
   /** Remove every entry that came from a Cronometer import. */
   removeImported: () => void;
+  /** Mark a day with no food logged: 'fast', 'skip', or null to count it as maintenance. */
+  setDayStatus: (day: string, status: DayStatus | null) => void;
   /** Switch plan: open-ended goal, maintenance, or a cut phase. */
   setPlan: (plan: Plan, phase?: Phase | null) => void;
+  /** Goal mode: goal weight and date; the daily deficit is worked out from them. */
+  setGoal: (goalLb: number, goalDate: string, deficitTarget: number) => void;
   /** Replace this device's copy with what's saved in the account. */
   reloadFromAccount: () => Promise<boolean>;
   setSchedule: (patch: { dayStartHour?: number; kitchenClose?: number | null }) => void;
@@ -400,6 +410,25 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         const next = { plan, ...(phase !== undefined ? { phase } : {}) };
         setState((s) => ({ ...s, profile: s.profile && { ...s.profile, ...next } }));
         remote((id) => supabase!.from('profiles').update(next).eq('user_id', id));
+      },
+      setDayStatus: (k, status) => {
+        setState((s) => {
+          const d = s.days[k] ?? { entries: [] };
+          const next = { ...d };
+          if (status) next.status = status;
+          else delete next.status;
+          return { ...s, days: { ...s.days, [k]: next } };
+        });
+        remote((id) =>
+          status
+            ? supabase!.from('day_status').upsert({ user_id: id, day: k, status })
+            : supabase!.from('day_status').delete().eq('user_id', id).eq('day', k),
+        );
+      },
+      setGoal: (goalLb, goalDate, deficitTarget) => {
+        if (!stateRef.current.profile) return;
+        setState((s) => ({ ...s, profile: s.profile && { ...s.profile, goalLb, goalDate, deficitTarget } }));
+        remote((id) => supabase!.from('profiles').update({ goal_lb: goalLb, goal_date: goalDate, deficit_target: deficitTarget }).eq('user_id', id));
       },
       reloadFromAccount: async () => {
         if (!userId) return false;

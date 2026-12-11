@@ -250,7 +250,7 @@ function CustomRow({ placeholder, color, buttonLabel, onSubmit }: { placeholder:
 
 export default function ClockScreen() {
   useThemeMode(); // re-render on light/dark switch
-  const { profile, days, mode, setMode, setWeight, addEntry, favorites, logFavorite, meals } = useStore();
+  const { profile, days, mode, setMode, setWeight, addEntry, favorites, logFavorite, meals, setDayStatus } = useStore();
   const [w, setW] = useState('');
   const [note, setNote] = useState('');
   const [meal, setMeal] = useState<Meal>(() => mealForTime(new Date()));
@@ -291,6 +291,18 @@ export default function ClockScreen() {
           <Text style={[s.h2, { color: C.coral, marginTop: 0, marginBottom: 0 }]}>Eat</Text>
           <Text style={s.dim}>adds to the clock</Text>
         </View>
+        {!hasFood(today) && (
+          <Pressable
+            onPress={() => setDayStatus(todayK, today?.status === 'fast' ? null : 'fast')}
+            accessibilityRole="checkbox"
+            accessibilityState={{ checked: today?.status === 'fast' }}
+            style={(st) => [s.row, { alignSelf: 'flex-start', minHeight: 36, marginBottom: 8, paddingHorizontal: 10, borderRadius: 10, borderWidth: 1,
+              borderColor: today?.status === 'fast' || hov(st) ? C.coral : C.line, backgroundColor: today?.status === 'fast' ? C.coralSoft : 'transparent' }]}>
+            <Text style={{ color: today?.status === 'fast' ? C.coral : C.dim, fontSize: 14 }}>
+              {today?.status === 'fast' ? '✓ Fasting today. The whole day’s burn counts.' : 'Fasting today?'}
+            </Text>
+          </Pressable>
+        )}
         <MealTabs value={meal} onChange={setMeal} totals={mealTotals(today)} />
         <View style={{ height: 8 }} />
         <FoodSearch meal={meal} />

@@ -3,13 +3,14 @@ import { useState } from 'react';
 import { Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { addDays, checkProfile, formulaBurn, KCAL_PER_LB, parseKey, todayKey, trendWeights, type Profile, type Sex } from '@/core/clock';
-import { checkPhase, daysInclusive, phaseKind, type Phase, type PhaseKind, type Plan } from '@/core/plan';
+import { addDays, checkProfile, checkStats, dailyBurn, formulaBurn, KCAL_PER_LB, parseKey, todayKey, trendWeights, type Profile, type Sex } from '@/core/clock';
+import { checkGoal, checkPhase, daysInclusive, impliedGoalDate, phaseKind, type Phase, type PhaseKind, type Plan } from '@/core/plan';
 import { useStore } from '@/data/store';
 import { supabase } from '@/lib/supabase';
 import { Button, Segmented } from '@/ui/Button';
 import { CronometerImport } from '@/ui/CronometerImport';
-import { C, fmt, hov, s, useThemeMode } from '@/ui/theme';
+import { DateField } from '@/ui/DateField';
+import { C, F, fmt, hov, s, useThemeMode } from '@/ui/theme';
 
 const ACTIVITY = [
   { value: '1.2', label: 'Desk job, little exercise' },
@@ -28,7 +29,7 @@ function Field({ label, value, onChange, kb = 'decimal-pad' }: { label: string; 
 }
 
 const DESCRIBE: Record<Plan, string> = {
-  goal: 'Open-ended: a fixed daily deficit (set in your stats below) toward your goal weight.',
+  goal: 'Pick a goal weight and a date. The daily deficit is worked out from them, and it adjusts as your weight trend moves.',
   cut: 'A dated cut: the pounds to lose become one calorie bank. Each day’s target is what’s left divided by the days left, so an off day spreads out instead of failing.',
   bulk: 'A dated bulk: the pounds to gain become one calorie surplus to bank, spread evenly. Eating under your burn pushes a little more onto the days ahead.',
   maintain: 'The clock aims for your burn each day, so it simply shows whether you’re in a deficit or a surplus.',
@@ -89,6 +90,7 @@ function PlanSection() {
           </View>
         </View>
       )}
+      {choice === 'goal' && <GoalForm onSaved={() => { if (p.plan !== 'goal') setPlan('goal'); }} />}
       {phaseChoice && (!hasThis || editing) && (
         <PhaseForm
           kind={phaseChoice}
@@ -104,6 +106,59 @@ function PlanSection() {
         />
       )}
     </>
+  );
+}
+
+/** Goal mode: goal weight and date; shows the daily deficit they work out to. */
+function GoalForm({ onSaved }: { onSaved: () => void }) {
+  const { profile: p, days, setGoal } = useStore();
+  const todayK = todayKey(p);
+  const trend = trendWeights(days);
+  const latest = Object.keys(trend).filter((k) => k <= todayK).sort().pop();
+  const from = latest ? trend[latest] : p?.weightLb ?? 0;
+  const [goal, setGoalLb] = useState(p ? String(p.goalLb) : '');
+  const [date, setDate] = useState(p?.goalDate ?? (p ? impliedGoalDate(p, from, todayK) : addDays(todayK, 83)));
+  const [msg, setMsg] = useState('');
+  if (!p) return null;
+  const g = Number(goal);
+  const check = checkGoal(p, g, date, from, todayK);
+  const changed = g !== p.goalLb || date !== (p.goalDate ?? '');
+  return (
+    <View style={[s.card, { marginTop: 10, gap: 10 }]}>
+      <View style={[s.row, { flexWrap: 'wrap', alignItems: 'flex-end' }]}>
+        <Field label="Goal weight (lb)" value={goal} onChange={(v) => { setGoalLb(v); setMsg(''); }} />
+        <DateField label="Goal date" value={date} onChange={(v) => { setDate(v); setMsg(''); }} min={addDays(todayK, 7)} />
+      </View>
+      {check.ok ? (
+        <View style={[s.row, { flexWrap: 'wrap', gap: 14 }]}>
+          <View>
+            <Text style={{ fontFamily: F.digits, fontSize: 26, color: C.glow, fontVariant: ['tabular-nums'] }}>{fmt(check.perDay)}</Text>
+            <Text style={s.dim}>daily deficit</Text>
+          </View>
+          <Text style={[s.dim, { flex: 1, minWidth: 180 }]}>
+            {(from - g).toFixed(1)} lb from your {latest ? 'trend' : 'current'} weight of {from.toFixed(1)} over {check.days} days: about {((check.perDay * 7) / KCAL_PER_LB).toFixed(1)} lb a week,
+            eating about {fmt(dailyBurn(p) - check.perDay)} a day.
+          </Text>
+        </View>
+      ) : (
+        <View style={{ gap: 8 }}>
+          <Text style={[s.dim, { color: C.coral }]}>{check.reason}</Text>
+          {'earliest' in check && check.earliest && <Button label="Use the earliest safe date" onPress={() => setDate(check.earliest!)} />}
+        </View>
+      )}
+      <Button
+        label={changed || p.plan !== 'goal' ? 'Save goal' : 'Saved'}
+        primary
+        disabled={!check.ok || (!changed && p.plan === 'goal')}
+        onPress={() => {
+          if (!check.ok) return;
+          setGoal(g, date, Math.max(1, check.perDay));
+          onSaved();
+          setMsg('Saved. The daily deficit updates as your weight trend moves.');
+        }}
+      />
+      {!!msg && <Text style={s.dim}>{msg}</Text>}
+    </View>
   );
 }
 
@@ -136,15 +191,9 @@ function PhaseForm({ kind, existing, replacing, onSave, onCancel }: {
         options={[4, 6, 8, 12, 16, 20, 24].map((w) => ({ value: w, label: `${w} weeks` }))}
         onChange={(w) => setEnd(addDays(/^\d{4}-\d{2}-\d{2}$/.test(start) ? start : todayK, w * 7 - 1))}
       />
-      <View style={s.row}>
-        <View style={{ flex: 1, gap: 4 }}>
-          <Text style={s.dim}>Start</Text>
-          <TextInput value={start} onChangeText={setStart} placeholder="YYYY-MM-DD" placeholderTextColor={C.dim} autoCapitalize="none" accessibilityLabel="Start date" style={s.input} />
-        </View>
-        <View style={{ flex: 1, gap: 4 }}>
-          <Text style={s.dim}>End</Text>
-          <TextInput value={end} onChangeText={setEnd} placeholder="YYYY-MM-DD" placeholderTextColor={C.dim} autoCapitalize="none" accessibilityLabel="End date" style={s.input} />
-        </View>
+      <View style={[s.row, { flexWrap: 'wrap' }]}>
+        <DateField label="Start date" value={start} onChange={setStart} />
+        <DateField label="End date" value={end} onChange={setEnd} min={start} />
       </View>
       <Text style={[s.dim, { color: check.ok ? C.dim : C.coral }]}>
         {check.ok
@@ -187,16 +236,25 @@ export default function SettingsScreen() {
     age: p ? String(p.age) : '',
     sex: (p?.sex ?? 'm') as Sex,
     act: String(p?.activity ?? 1.375),
-    t: String(p?.deficitTarget ?? 500),
+    gd: p?.goalDate ?? addDays(todayKey(p), 83), // first setup only; later it's set in Mode
   }));
   const set = (k: keyof typeof f) => (v: string) => setF((x) => ({ ...x, [k]: v }));
 
-  const draft: Profile = {
-    weightLb: Number(f.w), goalLb: Number(f.g), heightIn: Number(f.ft) * 12 + (Number(f.inch) || 0), age: Number(f.age), sex: f.sex,
-    activity: Number(f.act), deficitTarget: Math.round(Number(f.t)), burnOverride: p?.burnOverride ?? null,
+  const base: Profile = {
+    weightLb: Number(f.w), goalLb: p ? p.goalLb : Number(f.g), heightIn: Number(f.ft) * 12 + (Number(f.inch) || 0), age: Number(f.age), sex: f.sex,
+    activity: Number(f.act), deficitTarget: p?.deficitTarget ?? 500, burnOverride: p?.burnOverride ?? null,
     dayStartHour: p?.dayStartHour ?? 0, kitchenClose: p?.kitchenClose ?? null, plan: p?.plan ?? 'goal', phase: p?.phase ?? null,
+    goalDate: p ? p.goalDate ?? null : f.gd,
   };
-  const c = checkProfile(draft);
+  // First setup: the goal weight and date set the daily deficit. Afterwards the goal lives in Mode.
+  const firstGoal = !p ? checkGoal(base, base.goalLb, f.gd, base.weightLb, todayKey(null)) : null;
+  const draft: Profile = firstGoal?.ok ? { ...base, deficitTarget: Math.max(1, firstGoal.perDay) } : base;
+  const stats = checkStats(draft);
+  const c = p
+    ? stats.ok ? { ok: true as const, burn: dailyBurn(draft), note: undefined } : { ok: false as const, burn: dailyBurn(draft), reason: stats.reason }
+    : !stats.ok ? { ok: false as const, burn: dailyBurn(draft), reason: stats.reason }
+      : firstGoal && !firstGoal.ok ? { ok: false as const, burn: dailyBurn(draft), reason: firstGoal.reason }
+        : checkProfile(draft);
   const [saved, setSaved] = useState('');
 
   return (
@@ -234,7 +292,8 @@ export default function SettingsScreen() {
         <Text style={s.h2}>Your stats</Text>
         <View style={[s.row, { flexWrap: 'wrap', alignItems: 'flex-end' }]}>
           <Field label="Current weight (lb)" value={f.w} onChange={set('w')} />
-          <Field label="Goal weight (lb)" value={f.g} onChange={set('g')} />
+          {!p && <Field label="Goal weight (lb)" value={f.g} onChange={set('g')} />}
+          {!p && <DateField label="Goal date" value={f.gd} onChange={set('gd')} />}
         </View>
         <View style={[s.row, { flexWrap: 'wrap', marginTop: 10 }]}>
           <Field label="Height (ft)" value={f.ft} onChange={set('ft')} kb="number-pad" />
@@ -251,15 +310,14 @@ export default function SettingsScreen() {
             <Button key={a.value} label={a.label} onPress={() => setF((x) => ({ ...x, act: a.value }))} style={{ alignItems: 'flex-start', borderColor: f.act === a.value ? C.glow : C.line }} textStyle={{ color: f.act === a.value ? C.glow : C.ink, fontWeight: '500' }} />
           ))}
         </View>
-        <View style={{ marginTop: 12 }}>
-          <Field label="Daily deficit target (kcal)" value={f.t} onChange={set('t')} kb="number-pad" />
-        </View>
 
         <View style={[s.card, { marginTop: 14, gap: 10 }]}>
           {c.ok ? (
             <Text style={s.body}>
-              Estimated burn {fmt(formulaBurn(draft))} a day{draft.burnOverride ? ` (using your calibrated ${fmt(draft.burnOverride)})` : ''}. You’d eat about{' '}
-              {fmt(c.burn - draft.deficitTarget)} a day, around {((draft.deficitTarget * 7) / KCAL_PER_LB).toFixed(1)} lb a week. {fmt((draft.weightLb - draft.goalLb) * KCAL_PER_LB)} kcal to goal.
+              Estimated burn {fmt(formulaBurn(draft))} a day{draft.burnOverride ? ` (using your calibrated ${fmt(draft.burnOverride)})` : ''}.
+              {p
+                ? ' Your goal, cut or bulk is set under Mode above.'
+                : ` Your daily deficit works out to ${fmt(draft.deficitTarget)}: eating about ${fmt(c.burn - draft.deficitTarget)} a day, around ${((draft.deficitTarget * 7) / KCAL_PER_LB).toFixed(1)} lb a week.`}
             </Text>
           ) : (
             <Text style={[s.body, { color: C.coral }]}>{c.reason}</Text>

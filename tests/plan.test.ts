@@ -65,3 +65,17 @@ test('bulk: banks surplus, negative daily targets, and its own cap', async () =>
   assert.equal(activePlan({ ...p, plan: 'cut' }, '2026-12-05'), 'maintain'); // a bulk phase doesn't count as a cut
   assert.equal(r.progress.kind, 'bulk');
 });
+
+test('goal mode: daily deficit worked out from goal weight and date', async () => {
+  const { checkGoal, goalDeficit, impliedGoalDate } = await import('../src/core/plan.ts');
+  const p: Profile = { ...base, goalLb: 155, goalDate: '2027-03-09' }; // 10 lb, 90 days from Dec 10
+  assert.equal(goalDeficit(p, {}, '2026-12-10'), Math.round((10 * 3500) / 90)); // 389
+  assert.equal(goalDeficit(p, { '2026-12-20': 160 }, '2026-12-21'), Math.round((5 * 3500) / 79)); // trend weight counts
+  assert.equal(goalDeficit(p, { '2026-12-20': 154 }, '2026-12-21'), 0); // already there
+  assert.equal(goalDeficit({ ...base, goalDate: null }, {}, '2026-12-10'), 500); // older profiles keep their fixed deficit
+  assert.equal(checkGoal(base, 155, '2027-03-09', 165, '2026-12-10').ok, true);
+  const fast = checkGoal(base, 150, '2027-01-01', 165, '2026-12-10');
+  assert.equal(fast.ok, false);
+  assert.equal(!fast.ok && 'earliest' in fast ? fast.earliest : '', '2027-02-11'); // 52,500 / 825 a day = 64 days
+  assert.equal(impliedGoalDate({ ...base, deficitTarget: 500 }, 165, '2026-12-10'), '2027-03-24'); // 15 lb at 500/day = 105 days
+});
