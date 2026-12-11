@@ -168,3 +168,45 @@ test('settle in order: leftovers and overages net out before the workout bonus i
   assert.equal(c.bonus, 277);
   assert.equal(Math.round(c.size), 540);
 });
+
+test('nothing skips on its own; you pick where a skipped meal goes', async () => {
+  const { mealClock } = await import('../src/core/mealplan.ts');
+  const plan = { breakfast: { at: 480, kcal: 300 }, lunch: { at: 750, kcal: 500 }, snack: { at: 930, kcal: 200 }, dinner: { at: 1110, kcal: 600 } };
+  const p = { weightLb: 166, goalLb: 150, heightIn: 67, age: 37, sex: 'm' as const, activity: 1.375, deficitTarget: 0, burnOverride: 1600, dayStartHour: 0 };
+  const d = { entries: [{ id: 'b', kind: 'food' as const, kcal: 300, label: 'b', at: new Date(2026, 11, 11, 8).getTime(), meal: 'breakfast' }] };
+  const now = new Date(2026, 11, 11, 16, 0); // snack time has come; lunch never logged
+  const c = mealClock(plan as never, p, d, now);
+  assert.deepEqual(c.pending.map((m) => m.key), ['lunch']);
+  assert.equal(c.next?.key, 'snack');
+  assert.equal(Math.round(c.size), 200); // lunch's 500 is held for lunch
+  const sk = (how: 'spread' | 'next' | 'bank') => mealClock(plan as never, p, d, now, { day: '2026-12-11', items: [{ key: 'lunch', how }] });
+  assert.equal(Math.round(sk('next').size), 700);
+  assert.equal(Math.round(sk('spread').size), 450);
+  assert.equal(Math.round(sk('spread').meals.find((m) => m.key === 'dinner')!.kcal), 850);
+  assert.equal(sk('bank').bonus, 500);
+  assert.equal(sk('bank').pending.length, 0);
+  // a skip set on another day does nothing
+  assert.equal(mealClock(plan as never, p, d, now, { day: '2026-12-10', items: [{ key: 'lunch', how: 'bank' }] }).pending.length, 1);
+});
+
+test('workout calories go where you choose: eat anytime, the next meal, or spread', async () => {
+  const { mealClock } = await import('../src/core/mealplan.ts');
+  const plan = { breakfast: { at: 480, kcal: 300 }, lunch: { at: 750, kcal: 500 }, snack: { at: 930, kcal: 200 }, dinner: { at: 1110, kcal: 600 } };
+  const p = { weightLb: 166, goalLb: 150, heightIn: 67, age: 37, sex: 'm' as const, activity: 1.375, deficitTarget: 0, burnOverride: 1600, dayStartHour: 0 };
+  const at = (h: number) => new Date(2026, 11, 11, h).getTime();
+  const d = { entries: [
+    { id: 'b', kind: 'food' as const, kcal: 300, label: 'b', at: at(8), meal: 'breakfast' },
+    { id: 'l', kind: 'food' as const, kcal: 500, label: 'l', at: at(12), meal: 'lunch' },
+    { id: 'r', kind: 'exercise' as const, kcal: 300, label: 'Run', at: at(13) },
+  ] };
+  const now = new Date(2026, 11, 11, 14, 0);
+  const use = (how: 'spread' | 'next' | 'bank') => mealClock(plan as never, p, d, now, null, { day: '2026-12-11', how });
+  assert.equal(mealClock(plan as never, p, d, now).bonus, 300); // default: eat anytime
+  assert.equal(use('next').bonus, 0);
+  assert.equal(use('next').workout, 300);
+  assert.equal(Math.round(use('next').size), 500);
+  assert.equal(Math.round(use('spread').size), 350);
+  assert.equal(Math.round(use('spread').meals.find((m) => m.key === 'dinner')!.kcal), 750);
+  // another day's choice does nothing
+  assert.equal(mealClock(plan as never, p, d, now, null, { day: '2026-12-10', how: 'next' }).bonus, 300);
+});

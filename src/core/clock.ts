@@ -45,6 +45,10 @@ export type Profile = {
   closedMeals?: { day: string; keys: string[] } | null;
   /** Today's meal order when you dragged the Clock pills (meals trade time slots for that day only). */
   dayOrder?: { day: string; keys: string[] } | null;
+  /** Meals you marked skipped today, and where their calories went. */
+  skipped?: { day: string; items: { key: string; how: 'spread' | 'next' | 'bank' }[] } | null;
+  /** Where today's workout calories go: kept to eat anytime (default), onto the next meal, or spread over the meals ahead. */
+  workoutUse?: { day: string; how: 'spread' | 'next' | 'bank' } | null;
   /** A meal you chose to wait for until its planned time (Next meal clock), today only. */
   waitMeal?: { day: string; key: string } | null;
   /** Show the Went wild button on Calendar and Report days (default on). */
