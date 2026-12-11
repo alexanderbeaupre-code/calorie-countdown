@@ -8,6 +8,9 @@ import {
   overallClock, parseKey, todayClock, todayKey, trendWeights, type Days, type Meal, type Profile,
 } from '@/core/clock';
 import { activePlan, planTargets, type PhaseProgress } from '@/core/plan';
+import { mealPlanOf, nextMeal } from '@/core/mealplan';
+import type { BurnModel } from '@/core/burn';
+import type { ClockMode } from '@/data/store';
 import { useStore } from '@/data/store';
 import { Button, Segmented } from '@/ui/Button';
 import { FoodSearch } from '@/ui/FoodSearch';
@@ -71,13 +74,17 @@ function dayStartAt(p: Profile, now: Date) {
   return next;
 }
 
-function Clock({ profile: base, days, mode }: { profile: Profile; days: Days; mode: 'today' | 'overall' }) {
+/** Label for the burn stat: where today's burn comes from. */
+const burnLabel = (b: BurnModel | null) => !b ? 'daily burn' : b.mode === 'formula' ? 'formula burn' : b.mode === 'manual' ? 'your set burn' : b.measured?.ready ? 'measured burn' : 'burn (formula for now)';
+
+function Clock({ profile: base, days, mode, burn }: { profile: Profile; days: Days; mode: ClockMode; burn: BurnModel | null }) {
   const now = useNow(20);
   const todayK = todayKey(base, now);
   const plans = planTargets(base, days, todayK, now);
   const plan = activePlan(base, todayK);
   const profile = plans.profileOn(todayK); // today's target in force (cut: adjusted daily; maintain: 0)
 
+  if (mode === 'meal') return <MealView profile={profile} days={days} todayK={todayK} now={now} />;
   if (mode === 'overall') {
     if ((plan === 'cut' || plan === 'bulk') && plans.phase) return <PhaseView profile={base} c={plans.phase.progress} />;
     if (plan === 'maintain') return <MaintainView profile={base} days={days} todayK={todayK} now={now} />;
@@ -151,9 +158,54 @@ function Clock({ profile: base, days, mode }: { profile: Profile; days: Days; mo
       <View style={[s.row, { marginTop: 14 }]}>
         <Stat value={closed ? 'closed' : room > 0 ? fmt(room) : '0'} label={closed ? 'kitchen' : bulk ? 'still to eat' : 'you can still eat'} />
         <Stat value={maintain ? 'maintain' : fmt(Math.abs(target))} label={plan === 'cut' ? 'today’s cut target' : bulk ? 'today’s surplus target' : maintain ? 'today’s plan' : 'deficit target'} />
-        <Stat value={fmt(dailyBurn(profile))} label="daily burn" />
+        <Stat value={fmt(dailyBurn(profile))} label={burnLabel(burn)} />
       </View>
       <Bar frac={t.frac} color={C.dim} />
+    </>
+  );
+}
+
+/** Next meal: calories until the next meal is earned, counting down live like the day clock. */
+function MealView({ profile, days, todayK, now }: { profile: Profile; days: Days; todayK: string; now: Date }) {
+  const e = nextMeal(mealPlanOf(profile), profile, days[todayK], now);
+  if (!e.meals.length) {
+    return (
+      <>
+        <Text style={[s.dim, { textAlign: 'center' }]}>next meal</Text>
+        <Text style={[s.body, { textAlign: 'center', marginTop: 10 }]}>Set your meals in Settings, Configuration, and this clock counts down to each one.</Text>
+      </>
+    );
+  }
+  if (e.left <= 0 || !e.next) {
+    return (
+      <>
+        <Text style={[s.dim, { textAlign: 'center' }]}>next meal</Text>
+        <Digits value={0} color={C.dim} />
+        <Text style={[s.body, { textAlign: 'center', fontWeight: '600' }]}>
+          {e.left <= 0 ? 'Today’s budget is used up. The Today clock shows where you’ll finish.' : `Planned meals done. ${fmt(e.left)} left today if you want more.`}
+        </Text>
+      </>
+    );
+  }
+  const n = e.next.label;
+  const isReady = e.value <= 0;
+  const color = isReady ? C.glow : C.ink;
+  const text = isReady
+    ? `${n} is ready: eat about ${fmt(e.want)}${-e.value >= 25 ? `, plus ${fmt(-e.value)} banked` : ''}.`
+    : e.ready
+      ? `${n} (about ${fmt(e.want)}) is ready at ${clockTime(new Date(e.ready))}${e.avail < 0 ? `. You’re ${fmt(-e.avail)} ahead of pace, so it’s later than planned` : ''}.${e.moved > 0 ? ` Your workouts moved it up by ${fmt(e.moved)}.` : ''}`
+      : `${n} won’t be fully earned today. You have ${fmt(Math.max(0, e.avail))} earned to eat now.`;
+  return (
+    <>
+      <Text style={[s.dim, { textAlign: 'center' }]}>calories until {n.toLowerCase()}</Text>
+      <Digits value={Math.max(0, e.value)} color={color} />
+      <Text style={[s.body, { textAlign: 'center', fontWeight: '600', color }]}>{text}</Text>
+      <View style={[s.row, { marginTop: 14 }]}>
+        <Stat value={fmt(e.want)} label={`${n.toLowerCase()} size`} />
+        <Stat value={isReady ? 'now' : e.ready ? clockTime(new Date(e.ready)) : '—'} label="ready at" />
+        <Stat value={e.after ? `${e.after.label} ${clockTime(new Date(e.after.t))}` : 'last meal'} label="after that" />
+      </View>
+      <Bar frac={e.want > 0 ? Math.max(0, e.avail) / e.want : 1} color={color} />
     </>
   );
 }
@@ -250,7 +302,8 @@ function CustomRow({ placeholder, color, buttonLabel, onSubmit }: { placeholder:
 
 export default function ClockScreen() {
   useThemeMode(); // re-render on light/dark switch
-  const { profile, days, mode, setMode, setWeight, addEntry, favorites, logFavorite, meals, setDayStatus } = useStore();
+  const { profile, days, mode, setMode, setWeight, addEntry, favorites, logFavorite, meals, setDayStatus, burn } = useStore();
+  const [showWorkouts, setShowWorkouts] = useState(false);
   const [w, setW] = useState('');
   const [note, setNote] = useState('');
   const [meal, setMeal] = useState<Meal>(() => mealForTime(new Date()));
@@ -283,8 +336,8 @@ export default function ClockScreen() {
           <Text style={s.dim}>{new Date().toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}</Text>
         </View>
         <View style={{ backgroundColor: C.panel, borderColor: C.line, borderWidth: 1, borderRadius: 22, padding: 16, gap: 6 }}>
-          <Segmented value={mode} onChange={setMode} options={[{ value: 'today', label: 'Today' }, { value: 'overall', label: overallLabel }]} />
-          <Clock profile={profile} days={days} mode={mode} />
+          <Segmented value={mode} onChange={setMode} options={[{ value: 'meal', label: 'Next meal' }, { value: 'today', label: 'Today' }, { value: 'overall', label: overallLabel }]} />
+          <Clock profile={profile} days={days} mode={mode} burn={burn} />
         </View>
 
         <View style={[s.row, { alignItems: 'baseline', marginTop: 24, marginBottom: 10 }]}>
@@ -306,7 +359,7 @@ export default function ClockScreen() {
         <MealTabs value={meal} onChange={setMeal} totals={mealTotals(today)} />
         <View style={{ height: 8 }} />
         <FoodSearch meal={meal} />
-        <LogList day={todayK} entries={entries} meal={meal} hint empty={`Nothing in ${mealLabel(meal, meals)} yet today. Search above to add food.`} />
+        <LogList day={todayK} entries={entries} meal={meal} empty={`Nothing in ${mealLabel(meal, meals)} yet today. Search above to add food.`} />
 
         <View style={[s.row, { alignItems: 'baseline', marginTop: 24, marginBottom: 10 }]}>
           <Text style={[s.h2, { color: C.glow, marginTop: 0, marginBottom: 0 }]}>Move</Text>
@@ -314,6 +367,9 @@ export default function ClockScreen() {
         </View>
         <CustomRow placeholder="Workout (optional)" color={C.glow} buttonLabel="Log" onSubmit={(k, l) => addEntry('exercise', k, l || 'Workout')} />
         {workoutFavs.length > 0 && (
+          <Button label={showWorkouts ? '★ Saved ▴' : '★ Saved'} onPress={() => setShowWorkouts(!showWorkouts)} style={{ alignSelf: 'flex-start', marginTop: 8 }} textStyle={{ color: C.glow }} />
+        )}
+        {showWorkouts && workoutFavs.length > 0 && (
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 10 }}>
             {workoutFavs.map((f) => (
               <Pressable key={f.id} onPress={() => logFavorite(f, 'snack')} accessibilityRole="button" accessibilityLabel={`Log ${f.label}, ${f.kcal} calories`}

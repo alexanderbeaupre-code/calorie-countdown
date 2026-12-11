@@ -1,3 +1,4 @@
+import { router } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, Text, TextInput, View } from 'react-native';
 
@@ -8,7 +9,7 @@ import { useStore } from '@/data/store';
 import { Button } from './Button';
 import { C, fmt, s, hov } from './theme';
 
-function Picker({ food, meal, onDone }: { food: Food; meal: Meal; onDone: () => void }) {
+function Picker({ food, meal, day, onDone }: { food: Food; meal: Meal; day?: string; onDone: () => void }) {
   const { addEntry } = useStore();
   const [pi, setPi] = useState(0);
   const [qtyText, setQtyText] = useState('1');
@@ -52,7 +53,7 @@ function Picker({ food, meal, onDone }: { food: Food; meal: Meal; onDone: () => 
         primary
         tone="food"
         onPress={() => {
-          addEntry('food', kcal, label.slice(0, 120), meal, { nutrients: nutrientsFor(food, usedGrams), food });
+          addEntry('food', kcal, label.slice(0, 120), meal, { nutrients: nutrientsFor(food, usedGrams), food }, day);
           onDone();
         }}
       />
@@ -60,7 +61,7 @@ function Picker({ food, meal, onDone }: { food: Food; meal: Meal; onDone: () => 
   );
 }
 
-function Row({ food, meal, open, onToggle, onDone }: { food: Food; meal: Meal; open: boolean; onToggle: () => void; onDone: () => void }) {
+function Row({ food, meal, day, open, onToggle, onDone }: { food: Food; meal: Meal; day?: string; open: boolean; onToggle: () => void; onDone: () => void }) {
   const p = food.portions[0];
   return (
     <View style={{ borderBottomWidth: 1, borderBottomColor: C.line, paddingVertical: 8 }}>
@@ -76,25 +77,26 @@ function Row({ food, meal, open, onToggle, onDone }: { food: Food; meal: Meal; o
         </View>
         <Text style={{ color: C.coral, fontSize: 22 }}>{open ? '−' : '+'}</Text>
       </Pressable>
-      {open && <Picker food={food} meal={meal} onDone={onDone} />}
+      {open && <Picker food={food} meal={meal} day={day} onDone={onDone} />}
     </View>
   );
 }
 
-function QuickChip({ title, kcal, editing, onPress }: { title: string; kcal: number; editing: boolean; onPress: () => void }) {
+function QuickChip({ title, kcal, onPress }: { title: string; kcal: number; onPress: () => void }) {
   return (
-    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={editing ? `Remove ${title}` : `Add ${title}, ${kcal} calories`}
-      style={(st) => ({ borderWidth: 1, borderColor: editing || hov(st) ? C.coral : C.line, borderRadius: 12, paddingHorizontal: 10, paddingVertical: 6, maxWidth: '100%' })}>
-      <Text style={{ color: C.ink, fontSize: 14 }} numberOfLines={1}>{editing ? '× ' : ''}{title}</Text>
+    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={`Add ${title}, ${kcal} calories`}
+      style={(st) => ({ borderWidth: 1, borderColor: hov(st) ? C.coral : C.line, borderRadius: 12, paddingHorizontal: 10, paddingVertical: 6, maxWidth: '100%' })}>
+      <Text style={{ color: C.ink, fontSize: 14 }} numberOfLines={1}>{title}</Text>
       <Text style={{ color: C.coral, fontSize: 13 }}>+{fmt(kcal)}</Text>
     </Pressable>
   );
 }
 
-export function FoodSearch({ meal }: { meal: Meal }) {
-  const { history, favorites, recipes, logFavorite, logRecipe, removeFavorite, removeRecipe } = useStore();
+/** Food search with a ★ Saved panel for favorites and recipes. `day` adds to a past day. */
+export function FoodSearch({ meal, day }: { meal: Meal; day?: string }) {
+  const { history, favorites, recipes, logFavorite, logRecipe } = useStore();
   const [q, setQ] = useState('');
-  const [editing, setEditing] = useState(false);
+  const [saved, setSaved] = useState(false);
   const [usda, setUsda] = useState<Food[]>([]);
   const [packaged, setPackaged] = useState<Food[]>([]);
   const [busy, setBusy] = useState(false);
@@ -139,30 +141,32 @@ export function FoodSearch({ meal }: { meal: Meal }) {
   return (
     <View style={{ gap: 6 }}>
       <View style={[s.row]}>
-        <TextInput value={q} onChangeText={(v) => { setQ(v); setAdded(''); }} placeholder="Search foods (e.g. greek yogurt)" placeholderTextColor={C.dim}
+        <TextInput value={q} onChangeText={(v) => { setQ(v); setAdded(''); setSaved(false); }} placeholder="Search foods (e.g. greek yogurt)" placeholderTextColor={C.dim}
           style={s.input} autoCorrect={false} returnKeyType="search" accessibilityLabel="Search foods" />
         {busy && <ActivityIndicator color={C.coral} />}
+        <Button label="★ Saved" onPress={() => { setSaved(!saved); setQ(''); setOpen(null); }} tone="food" style={saved ? { borderColor: C.coral, backgroundColor: C.coralSoft } : undefined} textStyle={{ color: saved ? C.coral : C.ink }} />
       </View>
       {!!added && !q && <Text style={[s.dim, { color: C.coral }]}>{added}</Text>}
       {!!err && <Text style={[s.dim, { color: C.coral }]}>{err}</Text>}
       {nothing && <Text style={s.dim}>No matches. Try fewer words, like “chicken breast” instead of “grilled chicken breast with skin”.</Text>}
 
-      {!q && (favs.length > 0 || recipes.length > 0) && (
-        <View style={{ gap: 6 }}>
+      {saved && !q && (
+        <View style={{ gap: 6, backgroundColor: C.field, borderRadius: 12, padding: 10 }}>
           <View style={[s.row, { justifyContent: 'space-between' }]}>
             <Text style={s.dim}>Favorites and recipes</Text>
-            <Pressable onPress={() => setEditing(!editing)} accessibilityRole="button" style={{ minHeight: 32, justifyContent: 'center', paddingHorizontal: 4 }}>
-              <Text style={[s.dim, { color: editing ? C.coral : C.dim }]}>{editing ? 'Done' : 'Edit'}</Text>
+            <Pressable onPress={() => router.push('/foods')} accessibilityRole="link" style={{ minHeight: 32, justifyContent: 'center', paddingHorizontal: 4 }}>
+              <Text style={[s.dim, { color: C.coral }]}>Manage</Text>
             </Pressable>
           </View>
+          {!favs.length && !recipes.length && <Text style={s.dim}>Nothing saved yet. Swipe a logged food left (or click ⋯) to favorite it or add it to a recipe.</Text>}
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
             {favs.map((f) => (
-              <QuickChip key={f.id} title={`★ ${f.label}`} kcal={f.kcal} editing={editing}
-                onPress={() => (editing ? removeFavorite(f.id) : (logFavorite(f, meal), setAdded(`Added ${f.label}.`)))} />
+              <QuickChip key={f.id} title={`★ ${f.label}`} kcal={f.kcal}
+                onPress={() => { logFavorite(f, meal, day); setAdded(`Added ${f.label}.`); }} />
             ))}
             {recipes.map((r) => (
-              <QuickChip key={r.id} title={`${r.name} (${r.items.length})`} kcal={r.items.reduce((a, i) => a + i.kcal, 0)} editing={editing}
-                onPress={() => (editing ? removeRecipe(r.id) : (logRecipe(r, meal), setAdded(`Added ${r.name}.`)))} />
+              <QuickChip key={r.id} title={`${r.name} (${r.items.length})`} kcal={r.items.reduce((a, i) => a + i.kcal, 0)}
+                onPress={() => { logRecipe(r, meal, day); setAdded(`Added ${r.name}.`); }} />
             ))}
           </View>
         </View>
@@ -170,15 +174,15 @@ export function FoodSearch({ meal }: { meal: Meal }) {
 
       {used.length > 0 && <Text style={[s.dim, { marginTop: 4 }]}>Used before</Text>}
       {used.map((f) => (
-        <Row key={f.key} food={f} meal={meal} open={open === f.key} onToggle={() => setOpen(open === f.key ? null : f.key)} onDone={() => done(f.name)} />
+        <Row key={f.key} food={f} meal={meal} day={day} open={open === f.key} onToggle={() => setOpen(open === f.key ? null : f.key)} onDone={() => done(f.name)} />
       ))}
       {usdaNew.length > 0 && <Text style={[s.dim, { marginTop: 8 }]}>Foods (USDA)</Text>}
       {usdaNew.map((f) => (
-        <Row key={f.key} food={f} meal={meal} open={open === f.key} onToggle={() => setOpen(open === f.key ? null : f.key)} onDone={() => done(f.name)} />
+        <Row key={f.key} food={f} meal={meal} day={day} open={open === f.key} onToggle={() => setOpen(open === f.key ? null : f.key)} onDone={() => done(f.name)} />
       ))}
       {packagedNew.length > 0 && <Text style={[s.dim, { marginTop: 8 }]}>Packaged foods (Open Food Facts, crowdsourced)</Text>}
       {packagedNew.map((f) => (
-        <Row key={f.key} food={f} meal={meal} open={open === f.key} onToggle={() => setOpen(open === f.key ? null : f.key)} onDone={() => done(f.name)} />
+        <Row key={f.key} food={f} meal={meal} day={day} open={open === f.key} onToggle={() => setOpen(open === f.key ? null : f.key)} onDone={() => done(f.name)} />
       ))}
     </View>
   );

@@ -30,7 +30,16 @@ export type Profile = {
   plan?: Plan; // what the clock aims for; default 'goal'
   goalDate?: string | null; // goal mode: reach goalLb by this day; the daily deficit is worked out from it
   phase?: Phase | null; // the current or last cut
+  /** Where the daily burn comes from: measured from the scale and log (default), the formula, or a number you set. */
+  burnMode?: BurnMode;
+  manualBurn?: number | null; // burnMode 'manual'
+  bodyFat?: number | null; // body-fat %, optional: the formula then works from lean mass
+  /** Meal times (minutes after midnight) and sizes for the Next meal clock; see mealplan.ts. */
+  mealPlan?: Partial<Record<string, { at: number; kcal: number }>> | null;
+  /** Finished or replaced cuts and bulks, for the Cut and Bulk reports. */
+  pastPhases?: Phase[];
 };
+export type BurnMode = 'measured' | 'formula' | 'manual';
 
 /** Built-in meals are breakfast, lunch, dinner and snack; users can add their own (e.g. "dessert"). */
 export type Meal = string;
@@ -133,13 +142,20 @@ export function kitchen(p: Pick<Profile, 'dayStartHour' | 'kitchenClose'>, now: 
 
 /* ---------------- energy ---------------- */
 
-/** Mifflin–St Jeor resting rate × activity multiplier. */
-export function formulaBurn(p: Pick<Profile, 'weightLb' | 'heightIn' | 'age' | 'sex' | 'activity'>): number {
+type FormulaInput = Pick<Profile, 'weightLb' | 'heightIn' | 'age' | 'sex' | 'activity'> & { bodyFat?: number | null };
+
+/**
+ * Resting burn × activity multiplier. With a body-fat %, Katch–McArdle (from lean mass), which is
+ * usually closer for people who know it; otherwise Mifflin–St Jeor.
+ */
+export function formulaParts(p: FormulaInput) {
   const kg = p.weightLb * 0.453592;
-  const cm = p.heightIn * 2.54;
-  const bmr = 10 * kg + 6.25 * cm - 5 * p.age + (p.sex === 'm' ? 5 : -161);
-  return Math.round(bmr * p.activity);
+  const bf = Number(p.bodyFat);
+  const lean = bf >= 3 && bf <= 60;
+  const bmr = lean ? 370 + 21.6 * kg * (1 - bf / 100) : 10 * kg + 6.25 * p.heightIn * 2.54 - 5 * p.age + (p.sex === 'm' ? 5 : -161);
+  return { bmr: Math.round(bmr), burn: Math.round(bmr * p.activity), method: lean ? ('katch' as const) : ('mifflin' as const) };
 }
+export const formulaBurn = (p: FormulaInput): number => formulaParts(p).burn;
 
 export const dailyBurn = (p: Profile) => p.burnOverride ?? formulaBurn(p);
 
@@ -261,9 +277,12 @@ export function endOfDayLogged(p: Profile, d: DayLog | undefined): number | null
 
 /* ---------------- weight trend ---------------- */
 
+/** How far each weigh-in moves the trend toward the reading. */
+export const TREND_ALPHA = 0.1;
+
 /**
- * Smoothed "trend weight" per day. Each weigh-in moves the trend 20% of the way toward
- * the reading (so a 3 lb water swing moves it 0.6 lb), and the change between weigh-ins
+ * Smoothed "trend weight" per day. Each weigh-in moves the trend 10% of the way toward
+ * the reading (so a 3 lb water swing moves it 0.3 lb), and the change between weigh-ins
  * is spread evenly across the days in between. Days before the first or after the last
  * weigh-in have no trend.
  */
@@ -275,7 +294,7 @@ export function trendWeights(days: Days): Record<string, number> {
   if (!keys.length) return out;
   let t = days[keys[0]].weightLb!;
   const pts = keys.map((k, i) => {
-    if (i) t = t + 0.2 * (days[k].weightLb! - t);
+    if (i) t = t + TREND_ALPHA * (days[k].weightLb! - t);
     return [k, t] as const;
   });
   out[pts[0][0]] = pts[0][1];

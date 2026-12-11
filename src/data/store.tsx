@@ -8,17 +8,18 @@
 import type { Session } from '@supabase/supabase-js';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
-import { mealForTime, mealId, MEALS, todayKey, type Days, type DayStatus, type Entry, type Favorite, type Meal, type MealDef, type Profile, type Recipe } from '@/core/clock';
+import { mealForTime, mealId, MEALS, parseKey, todayKey, type Days, type DayStatus, type Entry, type Favorite, type Meal, type MealDef, type Profile, type Recipe } from '@/core/clock';
 import { addNutrients, cleanNutrients, type Nutrients } from '@/core/nutrients';
 import { stableId, type CronometerImport } from '@/core/cronometer';
 import { findEntry, mergePending, noPending, type Pending } from '@/core/sync';
-import type { Phase, Plan } from '@/core/plan';
+import { phaseKind, type Phase, type Plan } from '@/core/plan';
+import { burnModel, type BurnModel } from '@/core/burn';
 import { customFood, recordUse, type Food, type UsedFood } from '@/data/foods';
 import { storage } from '@/lib/local-storage';
 import { supabase } from '@/lib/supabase';
 import type { ThemeMode } from '@/ui/theme';
 
-export type ClockMode = 'today' | 'overall';
+export type ClockMode = 'meal' | 'today' | 'overall';
 type Saved = {
   v: 1; profile: Profile | null; days: Days; mode: ClockMode;
   favorites: Favorite[]; recipes: Recipe[]; history: UsedFood[];
@@ -37,6 +38,8 @@ type Saved = {
 const KEY = 'calorie-countdown:v1';
 const OLD_KEY = 'countdown-calorie:v1'; // name before the rename; read once and migrated
 const empty: Saved = { v: 1, profile: null, days: {}, mode: 'today', favorites: [], recipes: [], history: [], meals: [], theme: 'dark', pending: noPending, device: '' };
+/** Typical hour of each meal, for entries added to a past day. */
+const MEAL_HOUR: Record<string, number> = { breakfast: 8, lunch: 12.5, snack: 15.5, dinner: 18.5 };
 const MEAL_NAMES = new Set(['breakfast', 'lunch', 'dinner', 'snack', 'food', 'workout']);
 
 function parse(raw: string | null | undefined): Saved | null {
@@ -69,18 +72,26 @@ type ProfileRow = {
   day_start_hour?: number; kitchen_close?: number | null;
   plan?: Plan; phase?: Phase | null; goal_date?: string | null;
   favorites?: Favorite[]; recipes?: Recipe[]; history?: UsedFood[]; meals?: MealDef[];
+  prefs?: Prefs | null;
 };
+/** Settings kept in the profiles.prefs jsonb column. */
+type Prefs = Pick<Profile, 'burnMode' | 'manualBurn' | 'bodyFat' | 'mealPlan' | 'pastPhases'>;
+const prefsOf = (p: Profile): Prefs => ({ burnMode: p.burnMode, manualBurn: p.manualBurn ?? null, bodyFat: p.bodyFat ?? null, mealPlan: p.mealPlan ?? null, pastPhases: p.pastPhases ?? [] });
 const toRow = (userId: string, p: Profile, mode: ClockMode): ProfileRow => ({
   user_id: userId, weight_lb: p.weightLb, goal_lb: p.goalLb, height_in: p.heightIn, age: p.age, sex: p.sex,
   activity: p.activity, deficit_target: p.deficitTarget, burn_override: p.burnOverride, clock_mode: mode,
   day_start_hour: p.dayStartHour ?? 0, kitchen_close: p.kitchenClose ?? null,
   plan: p.plan ?? 'goal', phase: p.phase ?? null, goal_date: p.goalDate ?? null,
+  prefs: prefsOf(p),
 });
 const fromRow = (r: ProfileRow): Profile => ({
   weightLb: Number(r.weight_lb), goalLb: Number(r.goal_lb), heightIn: Number(r.height_in), age: r.age, sex: r.sex,
   activity: Number(r.activity), deficitTarget: r.deficit_target, burnOverride: r.burn_override,
   dayStartHour: r.day_start_hour ?? 0, kitchenClose: r.kitchen_close ?? null,
   plan: r.plan ?? 'goal', phase: r.phase ?? null, goalDate: r.goal_date ?? null,
+  ...(r.prefs?.burnMode ? { burnMode: r.prefs.burnMode } : {}),
+  manualBurn: r.prefs?.manualBurn ?? null, bodyFat: r.prefs?.bodyFat ?? null, mealPlan: r.prefs?.mealPlan ?? null,
+  pastPhases: Array.isArray(r.prefs?.pastPhases) ? r.prefs!.pastPhases : [],
 });
 
 const PAGE = 1000;
@@ -177,21 +188,35 @@ async function pushAll(userId: string, s: Saved) {
 
 /* ---------- context ---------- */
 
-type Store = Saved & {
+type Store = Omit<Saved, 'profile'> & {
+  /** The profile with the burn in force today (measured, formula or manual) as burnOverride. */
+  profile: Profile | null;
+  /** The saved profile as stored. */
+  rawProfile: Profile | null;
+  /** Burn model: today's burn, the measured estimate, and the burn that counted on any past day. */
+  burn: BurnModel | null;
+  /** Change burn mode, manual burn, body fat or the meal plan (saved immediately). */
+  setPrefs: (patch: Partial<Prefs>) => void;
+  /** Change an entry's calories, label or meal. */
+  updateEntry: (day: string, id: string, patch: Partial<Pick<Entry, 'kcal' | 'label' | 'meal'>>) => void;
+  updateFavorite: (id: string, patch: Partial<Pick<Favorite, 'label' | 'kcal'>>) => void;
+  renameRecipe: (id: string, name: string) => void;
+  removeRecipeItem: (id: string, index: number) => void;
   session: Session | null;
   syncError: string | null;
   saveProfile: (p: Profile) => void;
   setMode: (m: ClockMode) => void;
   /** Log calories. Pass `food` when it came from search or history so it is remembered. */
-  addEntry: (kind: Entry['kind'], kcal: number, label?: string, meal?: Meal, extra?: { nutrients?: Nutrients; food?: Food }) => void;
+  /** `day` logs to a past day (defaults to today). */
+  addEntry: (kind: Entry['kind'], kcal: number, label?: string, meal?: Meal, extra?: { nutrients?: Nutrients; food?: Food }, day?: string) => void;
   removeEntry: (day: string, id: string) => void;
   toggleFavorite: (e: Entry) => void;
   isFavorite: (e: Entry) => boolean;
   removeFavorite: (id: string) => void;
-  logFavorite: (f: Favorite, meal: Meal) => void;
+  logFavorite: (f: Favorite, meal: Meal, day?: string) => void;
   addToRecipe: (e: Entry, recipe: { id?: string; name?: string }) => void;
   removeRecipe: (id: string) => void;
-  logRecipe: (r: Recipe, meal: Meal) => void;
+  logRecipe: (r: Recipe, meal: Meal, day?: string) => void;
   addMeal: (label: string) => Meal | null;
   removeMeal: (id: Meal) => void;
   setTheme: (t: ThemeMode) => void;
@@ -314,12 +339,53 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const store = useMemo<Store>(() => {
     const today = () => todayKey(stateRef.current.profile);
+    const raw = state.profile;
+    const tk = today();
+    const burn = raw ? burnModel(raw, state.days, tk) : null;
+    // Kitchen closes was removed from the design: the clock ignores any saved value
+    const profile = raw && burn ? { ...raw, burnOverride: burn.today, kitchenClose: null } : null;
+    const savePrefs = (next: Profile) => remote((id) => supabase!.from('profiles').update({ prefs: prefsOf(next) }).eq('user_id', id));
     const api: Store = {
       ...state,
+      profile,
+      rawProfile: raw,
+      burn,
+      setPrefs: (patch) => {
+        const cur = stateRef.current.profile;
+        if (!cur) return;
+        const next = { ...cur, ...patch };
+        setState((s) => ({ ...s, profile: s.profile && { ...s.profile, ...patch } }));
+        savePrefs(next);
+      },
+      updateEntry: (day, entryId, patch) => {
+        setState((s) => {
+          const d = s.days[day];
+          if (!d) return s;
+          return { ...s, days: { ...s.days, [day]: { ...d, entries: d.entries.map((e) => (e.id === entryId ? { ...e, ...patch } : e)) } } };
+        });
+        const e = stateRef.current.days[day]?.entries.find((x) => x.id === entryId);
+        if (!e) return;
+        const next = { ...e, ...patch };
+        mark({ upsert: [entryId] });
+        remote((id) => supabase!.from('entries').upsert(entryRow(id, day, next)), () => settle({ upsert: [entryId] }));
+      },
+      updateFavorite: (fid, patch) => setLists({ favorites: stateRef.current.favorites.map((f) => (f.id === fid ? { ...f, ...patch } : f)) }),
+      renameRecipe: (rid, name) => {
+        const n = name.trim().slice(0, 60);
+        if (n) setLists({ recipes: stateRef.current.recipes.map((r) => (r.id === rid ? { ...r, name: n } : r)) });
+      },
+      removeRecipeItem: (rid, i) => setLists({ recipes: stateRef.current.recipes.map((r) => (r.id === rid ? { ...r, items: r.items.filter((_, j) => j !== i) } : r)) }),
       session,
       syncError,
-      saveProfile: (p) => {
+      saveProfile: (draft) => {
         const k = today();
+        const cur = stateRef.current.profile;
+        // Keep settings the stats form doesn't edit
+        const p: Profile = {
+          ...draft,
+          burnMode: cur?.burnMode ?? draft.burnMode, manualBurn: cur?.manualBurn ?? draft.manualBurn ?? null, mealPlan: cur?.mealPlan ?? draft.mealPlan ?? null,
+          pastPhases: cur?.pastPhases ?? draft.pastPhases ?? [], bodyFat: draft.bodyFat ?? null,
+        };
         setState((s) => {
           const d = s.days[k] ?? { entries: [] };
           return { ...s, profile: p, days: { ...s.days, [k]: { ...d, weightLb: p.weightLb } } };
@@ -332,12 +398,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         setState((s) => ({ ...s, mode }));
         remote((id) => supabase!.from('profiles').update({ clock_mode: mode }).eq('user_id', id));
       },
-      addEntry: (kind, kcal, label = '', meal, extra) => {
+      addEntry: (kind, kcal, label = '', meal, extra, dayK) => {
         // Zero-calorie foods (diet soda, black coffee) are fine; a workout needs calories
         if (!(kcal >= 0) || (kind === 'exercise' && !(kcal > 0))) return;
-        const k = today();
-        const e: Entry = { id: uid(), kind, kcal: Math.round(kcal), label: label.trim().slice(0, 120), at: Date.now() };
-        if (kind === 'food') e.meal = meal ?? mealForTime(new Date());
+        const k = dayK ?? today();
+        // A past day gets a time that fits its meal, so it sorts and groups sensibly
+        const at = k === today() ? Date.now() : parseKey(k).getTime() + (MEAL_HOUR[kind === 'food' ? meal ?? '' : ''] ?? 12) * 3_600_000;
+        const e: Entry = { id: uid(), kind, kcal: Math.round(kcal), label: label.trim().slice(0, 120), at };
+        if (kind === 'food') e.meal = meal ?? mealForTime(new Date(at));
         if (extra?.nutrients) e.nutrients = extra.nutrients;
         // Remember foods for search: picked foods as-is, typed foods (with a real name) as a one-portion custom food
         const used = kind !== 'food' ? null : extra?.food ?? (e.label && !MEAL_NAMES.has(e.label.toLowerCase()) ? customFood(e.label, e.kcal, e.nutrients) : null);
@@ -368,7 +436,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         setLists({ favorites });
       },
       removeFavorite: (fid) => setLists({ favorites: stateRef.current.favorites.filter((f) => f.id !== fid) }),
-      logFavorite: (f, meal) => api.addEntry(f.kind, f.kcal, f.label, meal, { nutrients: f.nutrients }),
+      logFavorite: (f, meal, dayK) => api.addEntry(f.kind, f.kcal, f.label, meal, { nutrients: f.nutrients }, dayK),
       addToRecipe: (e, target) => {
         if (e.kind !== 'food') return;
         const item = { label: e.label || 'Food', kcal: e.kcal, nutrients: e.nutrients };
@@ -483,10 +551,18 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         remote((id) => supabase!.from('entries').delete().eq('user_id', id).eq('source', 'cronometer'), () => settle({ del: ids }));
       },
       setPlan: (plan, phase) => {
-        if (!stateRef.current.profile) return;
+        const cur = stateRef.current.profile;
+        if (!cur) return;
+        const old = cur.phase;
+        const tk = today();
+        // A started cut or bulk that is replaced, ended or moved is kept for the Cut and Bulk reports
+        const keep = phase !== undefined && old && old.start <= tk && (!phase || phaseKind(old) !== phaseKind(phase) || tk > old.end || phase.start !== old.start);
+        const pastPhases = keep
+          ? [...(cur.pastPhases ?? []).filter((x) => x.start !== old!.start || phaseKind(x) !== phaseKind(old)), old!]
+          : cur.pastPhases ?? [];
         const next = { plan, ...(phase !== undefined ? { phase } : {}) };
-        setState((s) => ({ ...s, profile: s.profile && { ...s.profile, ...next } }));
-        remote((id) => supabase!.from('profiles').update(next).eq('user_id', id));
+        setState((s) => ({ ...s, profile: s.profile && { ...s.profile, ...next, pastPhases } }));
+        remote((id) => supabase!.from('profiles').update({ ...next, prefs: prefsOf({ ...cur, ...next, pastPhases }) }).eq('user_id', id));
       },
       setDayStatus: (k, status) => {
         setState((s) => {
@@ -534,10 +610,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       },
       setTheme: (theme) => setState((s) => ({ ...s, theme })),
       removeRecipe: (rid) => setLists({ recipes: stateRef.current.recipes.filter((r) => r.id !== rid) }),
-      logRecipe: (r, meal) => {
+      logRecipe: (r, meal, dayK) => {
         const kcal = r.items.reduce((a, i) => a + i.kcal, 0);
         const nutrients = r.items.reduce<Nutrients | undefined>((a, i) => addNutrients(a, i.nutrients), undefined);
-        api.addEntry('food', kcal, r.name, meal, { nutrients });
+        api.addEntry('food', kcal, r.name, meal, { nutrients }, dayK);
       },
       setWeight: (lb) => {
         if (!(lb > 50 && lb < 1000)) return;
@@ -561,6 +637,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     };
     return api;
   }, [state, session, syncError, remote, setLists, mark, settle]);
+
 
   return <Ctx.Provider value={store}>{children}</Ctx.Provider>;
 }
