@@ -62,7 +62,8 @@ export function Biometrics({ day, today, compact }: { day: string; today: DayLog
         </View>
       )}
       <PillTabs pills={pills} value={kind} onChange={(k) => { choose(k as BioDef['kind']); setAdding(false); }} color={C.blue} soft={C.blueSoft}
-        onAdd={others.length ? () => setAdding(!adding) : undefined} adding={adding} />
+        onAdd={others.length ? () => setAdding(!adding) : undefined} adding={adding}
+        removable={mine} onRemove={(k) => { setPrefs({ bioPills: mine.filter((x) => x !== k) }); if (k === kind) choose('weight'); }} />
       {adding && (
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, backgroundColor: C.field, borderRadius: 12, padding: 10, marginTop: 8 }}>
           {others.map((b) => (
@@ -72,11 +73,6 @@ export function Biometrics({ day, today, compact }: { day: string; today: DayLog
             </Pressable>
           ))}
         </View>
-      )}
-      {mine.includes(kind) && (
-        <Pressable onPress={() => { setPrefs({ bioPills: mine.filter((k) => k !== kind) }); choose('weight'); }} accessibilityRole="button" style={{ alignSelf: 'flex-start', minHeight: 32, justifyContent: 'center' }}>
-          <Text style={s.dim}>Remove “{def.label}” from favorites</Text>
-        </Pressable>
       )}
       <View style={[s.row, { marginTop: 8 }]}>
         <TextInput value={q} onChangeText={setQ} placeholder="Search biometrics (e.g. blood pressure)" placeholderTextColor={C.dim}
@@ -108,7 +104,7 @@ export function Biometrics({ day, today, compact }: { day: string; today: DayLog
 
 /** The day's weigh-in and readings, each with a remove button. */
 export function BioRows({ day, log }: { day: string; log: DayLog | undefined }) {
-  const { removeReading } = useStore();
+  const { removeReading, removeWeight } = useStore();
   const today = log;
   const readings = [...(log?.bio ?? [])].sort((a, b) => b.at - a.at);
   return (
@@ -116,9 +112,16 @@ export function BioRows({ day, log }: { day: string; log: DayLog | undefined }) 
     {(today?.weightLb || readings.length > 0) && (
       <View style={{ marginTop: 10 }}>
         {today?.weightLb ? (
-          <View style={[s.row, { justifyContent: 'space-between', paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: C.line }]}>
-            <Text style={s.body}>Weight</Text>
+          <View style={[s.row, { paddingVertical: 6, borderBottomWidth: 1, borderBottomColor: C.line }]}>
+            <View style={{ flex: 1 }}>
+              <Text style={s.body}>Weight</Text>
+              {today.weighedAt ? <Text style={[s.dim, { fontSize: 12 }]}>{clock(today.weighedAt)}</Text> : null}
+            </View>
             <Text style={{ fontFamily: F.digits, fontSize: 16, color: C.blue }}>{today.weightLb} lb</Text>
+            <Pressable onPress={() => removeWeight(day)} accessibilityRole="button" accessibilityLabel="Remove weigh-in"
+              style={{ width: 36, height: 36, alignItems: 'center', justifyContent: 'center' }}>
+              <Text style={{ color: C.dim, fontSize: 18 }}>×</Text>
+            </Pressable>
           </View>
         ) : null}
         {readings.map((r) => (

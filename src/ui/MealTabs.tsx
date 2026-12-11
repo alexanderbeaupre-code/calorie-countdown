@@ -9,6 +9,7 @@ import { allMeals, type Meal } from '@/core/clock';
 import { useStore } from '@/data/store';
 
 import { Button } from './Button';
+import { RemoveBadge } from './RemoveBadge';
 import { C, fmt, s, hov } from './theme';
 
 export function MealTabs({ value, onChange, totals }: { value: Meal; onChange: (m: Meal) => void; totals: Record<Meal, number> }) {
@@ -16,7 +17,6 @@ export function MealTabs({ value, onChange, totals }: { value: Meal; onChange: (
   const [adding, setAdding] = useState(false);
   const [name, setName] = useState('');
   const list = allMeals(meals);
-  const custom = meals.find((m) => m.value === value);
 
   const create = () => {
     const id = addMeal(name);
@@ -47,6 +47,7 @@ export function MealTabs({ value, onChange, totals }: { value: Meal; onChange: (
               })}>
               <Text style={{ color: on ? C.coral : C.ink, fontSize: 14, fontWeight: '600' }} numberOfLines={1}>{m.label}</Text>
               <Text style={{ color: on ? C.coral : C.dim, fontSize: 13, fontVariant: ['tabular-nums'] }}>{kcal ? `+${fmt(kcal)}` : '—'}</Text>
+              {meals.some((c) => c.value === m.value) && !kcal && <RemoveBadge label={m.label} onPress={() => { removeMeal(m.value); if (on) onChange('snack'); }} />}
             </Pressable>
           );
         })}
@@ -68,11 +69,6 @@ export function MealTabs({ value, onChange, totals }: { value: Meal; onChange: (
             autoFocus onSubmitEditing={create} accessibilityLabel="New meal category name" maxLength={24} />
           <Button label="Add" tone="food" primary onPress={create} disabled={!name.trim()} />
         </View>
-      )}
-      {custom && !adding && !(totals[custom.value] > 0) && (
-        <Pressable onPress={() => { removeMeal(custom.value); onChange('snack'); }} accessibilityRole="button" style={{ alignSelf: 'flex-start', minHeight: 32, justifyContent: 'center' }}>
-          <Text style={s.dim}>Remove “{custom.label}” category</Text>
-        </Pressable>
       )}
     </View>
   );

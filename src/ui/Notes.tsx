@@ -60,7 +60,8 @@ export function Notes({ day, log, compact }: { day: string; log: DayLog | undefi
           <Text style={s.dim}>how you feel, and anything else</Text>
         </View>
       )}
-      <PillTabs pills={pills} value={kind} onChange={choose} color={C.yellow} soft={C.yellowSoft} onAdd={() => setAdding(!adding)} adding={adding} />
+      <PillTabs pills={pills} value={kind} onChange={choose} color={C.yellow} soft={C.yellowSoft} onAdd={() => setAdding(!adding)} adding={adding}
+        removable={mine} onRemove={(k) => { setPrefs({ notePills: mine.filter((x) => x !== k) }); if (k === kind) choose('note'); }} />
       {adding && (
         <View style={{ backgroundColor: C.field, borderRadius: 12, padding: 10, marginTop: 8, gap: 8 }}>
           <View style={s.row}>
@@ -80,11 +81,6 @@ export function Notes({ day, log, compact }: { day: string; log: DayLog | undefi
           )}
           <Text style={[s.dim, { fontSize: 12 }]}>Your own pills are rated 1 to 5, with an optional note.</Text>
         </View>
-      )}
-      {mine.includes(kind) && (
-        <Pressable onPress={() => { setPrefs({ notePills: mine.filter((k) => k !== kind) }); choose('note'); }} accessibilityRole="button" style={{ alignSelf: 'flex-start', minHeight: 32, justifyContent: 'center' }}>
-          <Text style={s.dim}>Remove “{def.label}” from favorites</Text>
-        </Pressable>
       )}
 
       <Text style={[s.dim, { marginTop: 10, marginBottom: 6, color: C.yellow, fontWeight: '600' }]}>

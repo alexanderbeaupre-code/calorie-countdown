@@ -1,11 +1,13 @@
 import { Pressable, ScrollView, Text } from 'react-native';
 
+import { RemoveBadge } from './RemoveBadge';
+
 import { C, hov } from './theme';
 
 export type Pill = { key: string; label: string; sub: string };
 
 /** Quick-pick pills, styled like the meal tabs: a name with today's amount under it. */
-export function PillTabs({ pills, value, onChange, color, soft, onAdd, adding }: { pills: Pill[]; value: string | null; onChange: (k: string) => void; color: string; soft: string; onAdd?: () => void; adding?: boolean }) {
+export function PillTabs({ pills, value, onChange, color, soft, onAdd, adding, removable = [], onRemove }: { pills: Pill[]; value: string | null; onChange: (k: string) => void; color: string; soft: string; onAdd?: () => void; adding?: boolean; removable?: string[]; onRemove?: (k: string) => void }) {
   return (
     <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6, paddingRight: 4 }}>
       {pills.map((p) => {
@@ -18,6 +20,7 @@ export function PillTabs({ pills, value, onChange, color, soft, onAdd, adding }:
             })}>
             <Text style={{ color: on ? color : C.ink, fontSize: 14, fontWeight: '600' }} numberOfLines={1}>{p.label}</Text>
             <Text style={{ color: on ? color : C.dim, fontSize: 13, fontVariant: ['tabular-nums'] }} numberOfLines={1}>{p.sub}</Text>
+            {onRemove && removable.includes(p.key) && <RemoveBadge label={p.label} onPress={() => onRemove(p.key)} />}
           </Pressable>
         );
       })}

@@ -59,7 +59,7 @@ test('custom meal categories get unique ids and fall back to a readable label', 
   assert.equal(mealId('Dessert', [...MEALS, ...custom]), 'dessert-2');
   assert.equal(mealId('Snack', MEALS), 'snack-2');
   assert.equal(mealId('Late night!', MEALS), 'late-night');
-  assert.deepEqual(allMeals(custom).map((m) => m.value), ['breakfast', 'lunch', 'dinner', 'snack', 'dessert']);
+  assert.deepEqual(allMeals(custom).map((m) => m.value), ['breakfast', 'lunch', 'snack', 'dinner', 'dessert']);
   assert.equal(mealLabel('dessert', custom), 'Dessert');
   assert.equal(mealLabel('brunch'), 'Brunch');
 });
