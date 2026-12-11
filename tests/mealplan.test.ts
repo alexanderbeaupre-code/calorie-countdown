@@ -95,3 +95,29 @@ test('a later meal keeps its workout share; waiting counts down to the planned t
   assert.equal(w.ready, new Date(2026, 11, 11, 15, 30).getTime());
   assert.ok(w.value > 0);
 });
+
+test('simple clock: logging closes a meal, leftovers and workouts grow the next one at its set time', async () => {
+  const { mealClock, DEFAULT_PLAN } = await import('../src/core/mealplan.ts');
+  const p = { weightLb: 200, goalLb: 180, heightIn: 70, age: 35, sex: 'm' as const, activity: 1.375, deficitTarget: 0, burnOverride: 1800, dayStartHour: 0 };
+  const at = (h: number) => new Date(2026, 11, 11, h, 0).getTime();
+  // plan 400/550/200/650 at 8:00, 12:30, 15:30, 18:30; ate 300 breakfast, 550 lunch, ran 170
+  const d = { entries: [
+    { id: 'b', kind: 'food' as const, kcal: 300, label: 'Eggs', at: at(8), meal: 'breakfast' },
+    { id: 'l', kind: 'food' as const, kcal: 550, label: 'Bowl', at: at(12), meal: 'lunch' },
+    { id: 'r', kind: 'exercise' as const, kcal: 170, label: 'Run', at: at(13) },
+  ] };
+  const c = mealClock(DEFAULT_PLAN, p, d, new Date(2026, 11, 11, 14, 0));
+  assert.equal(c.next?.key, 'snack');
+  // breakfast's 100 leftover: 100 × 200/850 ≈ 24 to snack; the run: 170 × 224/(224+726) ≈ 40
+  assert.equal(Math.round(c.size), 264);
+  assert.equal(c.boost, 40);
+  assert.equal(c.due, false);
+  assert.ok(c.toGo > 0 && c.toGo < c.size);
+  // at 3:30 it's snack time and nothing is left to build
+  const s = mealClock(DEFAULT_PLAN, p, d, new Date(2026, 11, 11, 15, 30));
+  assert.equal(s.due, true);
+  assert.equal(Math.round(s.toGo), 0);
+  // logging the snack moves the clock on to dinner
+  const e = mealClock(DEFAULT_PLAN, p, { entries: [...d.entries, { id: 's', kind: 'food' as const, kcal: 150, label: 'Apple', at: at(15), meal: 'snack' }] }, new Date(2026, 11, 11, 15, 0));
+  assert.equal(e.next?.key, 'dinner');
+});
