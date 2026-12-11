@@ -7,6 +7,7 @@ import { cleanNoteKind, DEFAULT_NOTE_PILLS, formatNote, NOTE_IDEAS, noteDef, rat
 import { useStore } from '@/data/store';
 
 import { Button } from './Button';
+import { Notice } from './Notice';
 import { BLOCK, hhmm, PAGE_BLOCK, SwipeRow, TimeInput, TimeMark, withTime } from './LogList';
 import { PillTabs } from './PillTabs';
 import { C, hov, s } from './theme';
@@ -24,6 +25,7 @@ export function Notes({ day, log, compact }: { day: string; log: DayLog | undefi
   const [text, setText] = useState('');
   const [name, setName] = useState('');
   const [msg, setMsg] = useState('');
+  const [done, setDone] = useState('');
   const def = noteDef(kind);
 
   const keys = pillList(rawProfile?.pills?.note, DEFAULT_NOTE_PILLS, rawProfile?.notePills ?? []);
@@ -35,7 +37,7 @@ export function Notes({ day, log, compact }: { day: string; log: DayLog | undefi
     return n.rating ? `${n.rating}/5` : clock(n.at);
   };
   const pills = keys.map((k) => ({ key: k, label: noteDef(k).label, sub: latest(k) }));
-  const choose = (k: string) => { setKind(k); setOpen(true); setRating(null); setText(''); setMsg(''); setAdding(false); };
+  const choose = (k: string) => { setKind(k); setOpen(true); setRating(null); setText(''); setMsg(''); setDone(''); setAdding(false); };
   const addPill = (raw: string) => {
     const k = cleanNoteKind(raw);
     if (!k) return;
@@ -50,9 +52,11 @@ export function Notes({ day, log, compact }: { day: string; log: DayLog | undefi
       return;
     }
     addNote(kind, def.rating ? rating : null, text, day);
-    setMsg(def.rating ? `Saved ${def.label.toLowerCase()} ${rating}/5.` : 'Saved your note.');
+    setMsg('');
+    setDone(def.rating ? `Logged ${def.label.toLowerCase()}, ${rating}/5.` : 'Logged note.');
     setRating(null);
     setText('');
+    setOpen(false);
   };
   const ideas = NOTE_IDEAS.filter((i) => !keys.some((k) => noteDef(k).label.toLowerCase() === i.toLowerCase()));
 
@@ -118,7 +122,8 @@ export function Notes({ day, log, compact }: { day: string; log: DayLog | undefi
       </View>
       <Button label={def.rating ? `Save ${def.label.toLowerCase()}` : 'Save note'} primary tone="note" disabled={def.rating ? !rating : !text.trim()} onPress={save} />
       </View>}
-      {!!msg && <Text style={[s.dim, { marginTop: 6 }]}>{msg}</Text>}
+      {!!msg && open && <Text style={[s.dim, { marginTop: 6 }]}>{msg}</Text>}
+      <Notice text={done} color={C.yellow} onClear={() => setDone('')} />
 
       {!compact && <NoteRows day={day} log={log} onPage />}
     </>

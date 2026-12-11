@@ -7,6 +7,7 @@ import { kcalFor, matchUsed, nutrientsFor, searchPackaged, searchUsda, type Food
 import { useStore } from '@/data/store';
 
 import { Button } from './Button';
+import { Notice } from './Notice';
 import { C, fmt, s, hov } from './theme';
 
 function Picker({ food, meal, day, onDone }: { food: Food; meal: Meal; day?: string; onDone: () => void }) {
@@ -129,7 +130,7 @@ export function FoodSearch({ meal, day }: { meal: Meal; day?: string }) {
   const done = (label?: string) => {
     setOpen(null);
     setQ('');
-    setAdded(label ? `Added ${label}.` : 'Added.');
+    setAdded(label ? `Logged ${label}.` : 'Logged.');
   };
   const used = q.trim().length >= 1 ? matchUsed(history, q.trim()) : [];
   const usedKeys = new Set(used.map((f) => f.key));
@@ -146,7 +147,7 @@ export function FoodSearch({ meal, day }: { meal: Meal; day?: string }) {
         {busy && <ActivityIndicator color={C.coral} />}
         <Button label="★ Saved" onPress={() => { setSaved(!saved); setQ(''); setOpen(null); }} tone="food" style={saved ? { borderColor: C.coral, backgroundColor: C.coralSoft } : undefined} textStyle={{ color: saved ? C.coral : C.ink }} />
       </View>
-      {!!added && !q && <Text style={[s.dim, { color: C.coral }]}>{added}</Text>}
+      {!q && <Notice text={added} color={C.coral} onClear={() => setAdded('')} />}
       {!!err && <Text style={[s.dim, { color: C.coral }]}>{err}</Text>}
       {nothing && <Text style={s.dim}>No matches. Try fewer words, like “chicken breast” instead of “grilled chicken breast with skin”.</Text>}
 
@@ -162,11 +163,11 @@ export function FoodSearch({ meal, day }: { meal: Meal; day?: string }) {
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
             {favs.map((f) => (
               <QuickChip key={f.id} title={`★ ${f.label}`} kcal={f.kcal}
-                onPress={() => { logFavorite(f, meal, day); setAdded(`Added ${f.label}.`); }} />
+                onPress={() => { logFavorite(f, meal, day); setAdded(`Logged ${f.label}.`); }} />
             ))}
             {recipes.map((r) => (
               <QuickChip key={r.id} title={`${r.name} (${r.items.length})`} kcal={r.items.reduce((a, i) => a + i.kcal, 0)}
-                onPress={() => { logRecipe(r, meal, day); setAdded(`Added ${r.name}.`); }} />
+                onPress={() => { logRecipe(r, meal, day); setAdded(`Logged ${r.name}.`); }} />
             ))}
           </View>
         </View>
