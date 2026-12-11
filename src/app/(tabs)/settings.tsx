@@ -3,7 +3,8 @@ import { useState } from 'react';
 import { Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { checkProfile, formulaBurn, KCAL_PER_LB, type Profile, type Sex } from '@/core/clock';
+import { addDays, checkProfile, formulaBurn, KCAL_PER_LB, parseKey, todayKey, trendWeights, type Profile, type Sex } from '@/core/clock';
+import { activePlan, checkCut, type Plan } from '@/core/plan';
 import { useStore } from '@/data/store';
 import { supabase } from '@/lib/supabase';
 import { Button, Segmented } from '@/ui/Button';
@@ -23,6 +24,85 @@ function Field({ label, value, onChange, kb = 'decimal-pad' }: { label: string; 
       <Text style={s.dim}>{label}</Text>
       <TextInput value={value} onChangeText={onChange} keyboardType={kb} style={s.input} accessibilityLabel={label} />
     </View>
+  );
+}
+
+function PlanSection() {
+  const { profile: p, days, setPlan } = useStore();
+  const todayK = todayKey(p);
+  const active = p ? activePlan(p, todayK) : 'goal';
+  const [choice, setChoice] = useState<Plan>(p?.plan ?? 'goal');
+  const [lbs, setLbs] = useState('10');
+  const [weeks, setWeeks] = useState(12);
+  const [editing, setEditing] = useState(false);
+  if (!p) return null;
+  const running = p.plan === 'cut' && p.phase && active === 'cut';
+  const ended = p.plan === 'cut' && p.phase && todayK > p.phase.end;
+  const end = addDays(todayK, weeks * 7 - 1);
+  const lb = Number(lbs);
+  const check = checkCut(p, lb, todayK, end);
+  const date = (k: string) => parseKey(k).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+  const trend = trendWeights(days);
+  const latest = Object.keys(trend).filter((k) => k <= todayK).sort().pop();
+
+  const pick = (v: Plan) => {
+    setChoice(v);
+    setEditing(false);
+    if (v === 'goal' || v === 'maintain') setPlan(v);
+  };
+  const start = () => {
+    if (!check.ok) return;
+    setPlan('cut', { start: todayK, end, lbs: lb, startWeightLb: latest ? trend[latest] : p.weightLb });
+    setEditing(false);
+  };
+
+  return (
+    <>
+      <Text style={s.h2}>Your plan</Text>
+      <View style={{ alignSelf: 'flex-start' }}>
+        <Segmented value={choice} onChange={pick} options={[{ value: 'goal', label: 'Goal weight' }, { value: 'cut', label: 'Cut phase' }, { value: 'maintain', label: 'Maintain' }]} />
+      </View>
+      <Text style={[s.dim, { marginTop: 8 }]}>
+        {choice === 'goal'
+          ? 'Open-ended: a fixed daily deficit (set in your stats below) toward your goal weight.'
+          : choice === 'maintain'
+            ? 'The clock aims for your burn each day, so it simply shows whether you’re in a deficit or a surplus.'
+            : 'A dated cut: pick the pounds and the length. The whole cut becomes one calorie bank, and each day’s target is what’s left divided by the days left, so an off day spreads out instead of failing. When it ends, the clock switches to maintenance.'}
+      </Text>
+
+      {choice === 'cut' && running && !editing && (
+        <View style={[s.card, { marginTop: 10, gap: 8 }]}>
+          <Text style={s.body}>
+            Cutting {p.phase!.lbs} lb, {date(p.phase!.start)} – {date(p.phase!.end)}.
+          </Text>
+          <View style={[s.row, { flexWrap: 'wrap' }]}>
+            <Button label="Change it" onPress={() => { setLbs(String(p.phase!.lbs)); setEditing(true); }} />
+            <Button label="End the cut now" onPress={() => { setPlan('maintain'); setChoice('maintain'); }} />
+          </View>
+        </View>
+      )}
+      {choice === 'cut' && ended && !editing && (
+        <Text style={[s.dim, { marginTop: 8 }]}>Your last cut ended {date(p.phase!.end)}, so the clock is on maintenance. Start a new one below.</Text>
+      )}
+      {choice === 'cut' && (!running || editing) && (
+        <View style={[s.card, { marginTop: 10, gap: 10 }]}>
+          <View style={s.row}>
+            <Text style={[s.body, { flex: 1 }]}>Pounds to lose</Text>
+            <TextInput value={lbs} onChangeText={setLbs} keyboardType="decimal-pad" selectTextOnFocus accessibilityLabel="Pounds to lose"
+              style={[s.input, { flexGrow: 0, flexShrink: 0, flexBasis: 84, width: 84 }]} />
+          </View>
+          <Text style={s.body}>Length</Text>
+          <Chips value={weeks} options={[4, 6, 8, 12, 16, 20].map((w) => ({ value: w, label: `${w} weeks` }))} onChange={setWeeks} />
+          <Text style={[s.dim, { color: check.ok ? C.dim : C.coral }]}>
+            {check.ok
+              ? `Starts today, ends ${date(end)}. That’s ${fmt(check.total)} calories, about ${fmt(check.perDay)} a day.`
+              : check.reason}
+          </Text>
+          <Button label={running ? 'Save changes' : 'Start the cut'} primary disabled={!check.ok} onPress={start} />
+          {running && <Button label="Cancel" onPress={() => setEditing(false)} />}
+        </View>
+      )}
+    </>
   );
 }
 
@@ -62,7 +142,7 @@ export default function SettingsScreen() {
   const draft: Profile = {
     weightLb: Number(f.w), goalLb: Number(f.g), heightIn: Number(f.ft) * 12 + (Number(f.inch) || 0), age: Number(f.age), sex: f.sex,
     activity: Number(f.act), deficitTarget: Math.round(Number(f.t)), burnOverride: p?.burnOverride ?? null,
-    dayStartHour: p?.dayStartHour ?? 0, kitchenClose: p?.kitchenClose ?? null,
+    dayStartHour: p?.dayStartHour ?? 0, kitchenClose: p?.kitchenClose ?? null, plan: p?.plan ?? 'goal', phase: p?.phase ?? null,
   };
   const c = checkProfile(draft);
   const [saved, setSaved] = useState('');
@@ -76,6 +156,8 @@ export default function SettingsScreen() {
           <Text style={s.body}>Appearance</Text>
           <Segmented value={store.theme} onChange={store.setTheme} options={[{ value: 'dark', label: 'Dark' }, { value: 'light', label: 'Light' }]} />
         </View>
+
+        {p && <PlanSection />}
 
         {p && (
           <>
@@ -137,7 +219,7 @@ export default function SettingsScreen() {
             disabled={!c.ok}
             onPress={() => {
               if (!c.ok) return;
-              store.saveProfile(draft);
+              store.saveProfile({ ...draft, dayStartHour: p?.dayStartHour ?? 0, kitchenClose: p?.kitchenClose ?? null, plan: p?.plan ?? 'goal', phase: p?.phase ?? null }); // keep settings changed elsewhere since the form opened
               setSaved('Saved. Your weight was recorded as today’s weigh-in.');
               if (!p) router.navigate('/');
             }}

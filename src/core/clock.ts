@@ -9,6 +9,7 @@
  */
 
 import type { Nutrients } from './nutrients';
+import type { Phase, Plan } from './plan';
 
 export const KCAL_PER_LB = 3500;
 const DAY_MS = 86_400_000;
@@ -26,6 +27,8 @@ export type Profile = {
   burnOverride: number | null; // calibrated daily burn, replaces the formula when set
   dayStartHour?: number; // the clock resets at this hour (0 = midnight, up to 6am)
   kitchenClose?: number | null; // stop-eating time, minutes after midnight; null = off
+  plan?: Plan; // what the clock aims for; default 'goal'
+  phase?: Phase | null; // the current or last cut
 };
 
 /** Built-in meals are breakfast, lunch, dinner and snack; users can add their own (e.g. "dessert"). */

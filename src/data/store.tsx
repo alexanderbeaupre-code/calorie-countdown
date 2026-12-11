@@ -11,6 +11,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { mealForTime, mealId, MEALS, todayKey, type Days, type Entry, type Favorite, type Meal, type MealDef, type Profile, type Recipe } from '@/core/clock';
 import { addNutrients, cleanNutrients, type Nutrients } from '@/core/nutrients';
 import type { CronometerImport } from '@/core/cronometer';
+import type { Phase, Plan } from '@/core/plan';
 import { customFood, recordUse, type Food, type UsedFood } from '@/data/foods';
 import { storage } from '@/lib/local-storage';
 import { supabase } from '@/lib/supabase';
@@ -57,17 +58,20 @@ type ProfileRow = {
   user_id: string; weight_lb: number; goal_lb: number; height_in: number; age: number; sex: 'm' | 'f';
   activity: number; deficit_target: number; burn_override: number | null; clock_mode: ClockMode;
   day_start_hour?: number; kitchen_close?: number | null;
+  plan?: Plan; phase?: Phase | null;
   favorites?: Favorite[]; recipes?: Recipe[]; history?: UsedFood[]; meals?: MealDef[];
 };
 const toRow = (userId: string, p: Profile, mode: ClockMode): ProfileRow => ({
   user_id: userId, weight_lb: p.weightLb, goal_lb: p.goalLb, height_in: p.heightIn, age: p.age, sex: p.sex,
   activity: p.activity, deficit_target: p.deficitTarget, burn_override: p.burnOverride, clock_mode: mode,
   day_start_hour: p.dayStartHour ?? 0, kitchen_close: p.kitchenClose ?? null,
+  plan: p.plan ?? 'goal', phase: p.phase ?? null,
 });
 const fromRow = (r: ProfileRow): Profile => ({
   weightLb: Number(r.weight_lb), goalLb: Number(r.goal_lb), heightIn: Number(r.height_in), age: r.age, sex: r.sex,
   activity: Number(r.activity), deficitTarget: r.deficit_target, burnOverride: r.burn_override,
   dayStartHour: r.day_start_hour ?? 0, kitchenClose: r.kitchen_close ?? null,
+  plan: r.plan ?? 'goal', phase: r.phase ?? null,
 });
 
 const PAGE = 1000;
@@ -155,6 +159,8 @@ type Store = Saved & {
   importCronometer: (data: CronometerImport, opts: { skipLoggedDays: boolean }) => Promise<ImportResult>;
   /** Remove every entry that came from a Cronometer import. */
   removeImported: () => void;
+  /** Switch plan: open-ended goal, maintenance, or a cut phase. */
+  setPlan: (plan: Plan, phase?: Phase | null) => void;
   /** Replace this device's copy with what's saved in the account. */
   reloadFromAccount: () => Promise<boolean>;
   setSchedule: (patch: { dayStartHour?: number; kitchenClose?: number | null }) => void;
@@ -388,6 +394,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           days: Object.fromEntries(Object.entries(s.days).map(([k, d]) => [k, { ...d, entries: d.entries.filter((e) => e.source !== 'cronometer') }])),
         }));
         remote((id) => supabase!.from('entries').delete().eq('user_id', id).eq('source', 'cronometer'));
+      },
+      setPlan: (plan, phase) => {
+        if (!stateRef.current.profile) return;
+        const next = { plan, ...(phase !== undefined ? { phase } : {}) };
+        setState((s) => ({ ...s, profile: s.profile && { ...s.profile, ...next } }));
+        remote((id) => supabase!.from('profiles').update(next).eq('user_id', id));
       },
       reloadFromAccount: async () => {
         if (!userId) return false;

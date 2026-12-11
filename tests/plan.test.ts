@@ -1,0 +1,50 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { dailyBurn, type Profile } from '../src/core/clock.ts';
+import { activePlan, checkCut, cutProgress, dailyCap, daysInclusive, planTargets } from '../src/core/plan.ts';
+
+const base: Profile = { weightLb: 165, goalLb: 150, heightIn: 70, age: 37, sex: 'm', activity: 1.55, deficitTarget: 500, burnOverride: 2600 };
+const food = (kcal: number) => ({ id: String(Math.random()), kind: 'food' as const, kcal, label: '', at: 0 });
+
+test('plans by day: cut inside its dates, maintenance around it', () => {
+  const p: Profile = { ...base, plan: 'cut', phase: { start: '2026-12-15', end: '2027-03-14', lbs: 12, startWeightLb: 165 } };
+  assert.equal(activePlan(p, '2026-12-14'), 'maintain');
+  assert.equal(activePlan(p, '2026-12-15'), 'cut');
+  assert.equal(activePlan(p, '2027-03-14'), 'cut');
+  assert.equal(activePlan(p, '2027-03-15'), 'maintain'); // switches to maintenance after the end
+  assert.equal(activePlan({ ...base, plan: 'maintain' }, '2026-12-15'), 'maintain');
+  assert.equal(activePlan(base, '2026-12-15'), 'goal');
+  assert.equal(daysInclusive('2026-12-15', '2027-03-14'), 90);
+});
+
+test('checkCut respects the safety cap', () => {
+  assert.equal(dailyCap(base), Math.round(Math.min(165 * 35 / 7, 2600 - 1200))); // 825
+  const ok = checkCut(base, 12, '2026-12-15', '2027-03-14');
+  assert.ok(ok.ok && ok.perDay === 467);
+  const tooFast = checkCut(base, 20, '2026-12-15', '2027-01-14');
+  assert.equal(tooFast.ok, false);
+  assert.match(!tooFast.ok ? tooFast.reason : '', /at least 13 weeks/);
+});
+
+test('cut: a short day spreads over the rest of the phase', () => {
+  const p: Profile = { ...base, plan: 'cut', phase: { start: '2026-12-01', end: '2026-12-10', lbs: 1, startWeightLb: 165 } }; // 3,500 over 10 days
+  const burn = dailyBurn(p); // 2600
+  const days = {
+    '2026-12-01': { entries: [food(burn - 350)] }, // on target: 350 deficit
+    '2026-12-02': { entries: [food(burn)] }, // maintenance day: 0 deficit
+  };
+  const noon = new Date(2026, 11, 3, 12, 0);
+  const r = cutProgress(p, days, '2026-12-03', noon)!;
+  assert.equal(r.targets['2026-12-01'], 350);
+  assert.equal(r.targets['2026-12-02'], Math.round((3500 - 350) / 9)); // 350
+  assert.equal(r.targets['2026-12-03'], Math.round((3500 - 350) / 8)); // 394: the missed day is spread out
+  assert.equal(r.progress.day, 3);
+  assert.equal(r.progress.days, 10);
+  // Nothing eaten yet today: half a day of burn is banked so far
+  assert.ok(Math.abs(r.progress.achieved - (350 + burn / 2)) < 1);
+  assert.equal(r.progress.expected, 700); // even pace through 2 finished days
+  assert.equal(r.progress.ahead, 350 - 700);
+  const t = planTargets(p, days, '2026-12-03', noon);
+  assert.equal(t.targetOn('2026-12-02'), 350);
+  assert.equal(t.targetOn('2026-11-30'), 0); // before the cut: maintenance
+});

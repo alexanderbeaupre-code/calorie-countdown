@@ -41,7 +41,7 @@
     "ios": "expo start --ios",
     "web": "expo start --web",
     "lint": "expo lint",
-    "test": "node --test tests/clock.test.ts tests/nutrients.test.ts tests/cronometer.test.ts",
+    "test": "node --test tests/clock.test.ts tests/nutrients.test.ts tests/cronometer.test.ts tests/plan.test.ts",
     "typecheck": "tsc --noEmit",
     "build:web": "expo export -p web"
   },

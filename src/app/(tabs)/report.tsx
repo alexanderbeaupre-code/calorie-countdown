@@ -6,6 +6,7 @@ import Svg, { Circle, G, Path, Text as SvgText } from 'react-native-svg';
 
 import { addDays, dailyBurn, todayKey, eaten, exercised, parseKey } from '@/core/clock';
 import { dayNutrition, fmtAmount, macroSplit, NUTRIENTS, targets, type Group } from '@/core/nutrients';
+import { planTargets } from '@/core/plan';
 import { useStore } from '@/data/store';
 import { Button } from '@/ui/Button';
 import { LogList } from '@/ui/LogList';
@@ -109,7 +110,7 @@ export default function ReportScreen() {
   const entries = log?.entries ?? [];
   const food = eaten(log);
   const moved = exercised(log);
-  const budget = dailyBurn(profile) - profile.deficitTarget;
+  const budget = dailyBurn(profile) - planTargets(profile, days, todayK, new Date()).targetOn(day);
   const goal = targets(profile, budget);
   const { totals, foodKcal, coveredKcal } = dayNutrition(entries);
   const coverage = foodKcal ? coveredKcal / foodKcal : 0;

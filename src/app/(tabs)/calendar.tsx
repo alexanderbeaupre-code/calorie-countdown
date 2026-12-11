@@ -6,6 +6,7 @@ import {
   addDays, calibrateBurn, dailyBurn, dayGrade, netVsBurn, dayKey, todayKey, eaten, endOfDayLogged, endOfDayScale, exercised, hasFood, allMeals, mealTotals, parseKey,
   todayClock, trendWeights, type Days, type Profile,
 } from '@/core/clock';
+import { activePlan, planTargets } from '@/core/plan';
 import { useStore } from '@/data/store';
 import { Button, Segmented } from '@/ui/Button';
 import { C, F, fmt, s, signed, useThemeMode } from '@/ui/theme';
@@ -64,23 +65,28 @@ export default function CalendarScreen() {
   const cells: (string | null)[] = [...Array(lead).fill(null), ...Array.from({ length: count }, (_, i) => dayKey(new Date(y, m, i + 1)))];
   while (cells.length % 7) cells.push(null);
 
+  const plans = planTargets(profile, days, todayK, now);
+  const pOn = plans.profileOn; // the deficit target in force each day (cut targets adjust daily; maintenance is 0)
+
   // Week summary (last 7 finished days)
   let loggedDef = 0, loggedN = 0, hits = 0, scaleDef = 0, scaleN = 0;
   for (let i = 1; i <= 7; i++) {
     const k = addDays(todayK, -i);
-    const lv = endOfDayLogged(profile, days[k]);
-    if (lv != null) { loggedDef += profile.deficitTarget - lv; loggedN++; if (lv <= 0) hits++; }
-    const sv = endOfDayScale(profile, trend, k);
-    if (sv != null) { scaleDef += profile.deficitTarget - sv; scaleN++; }
+    const pk = pOn(k);
+    const lv = endOfDayLogged(pk, days[k]);
+    if (lv != null) { loggedDef += pk.deficitTarget - lv; loggedN++; if (lv <= 0) hits++; }
+    const sv = endOfDayScale(pk, trend, k);
+    if (sv != null) { scaleDef += pk.deficitTarget - sv; scaleN++; }
   }
 
   // Selected day detail
   const d = days[sel];
   const isToday = sel === todayK;
-  const lv = isToday ? todayClock(profile, d, now).value : endOfDayLogged(profile, d);
-  const sv = isToday ? null : endOfDayScale(profile, trend, sel);
+  const pSel = pOn(sel);
+  const lv = isToday ? todayClock(pSel, d, now).value : endOfDayLogged(pSel, d);
+  const sv = isToday ? null : endOfDayScale(pSel, trend, sel);
   const rows: [string, string][] = [
-    ['Deficit target', fmt(profile.deficitTarget)],
+    [activePlan(profile, sel) === 'cut' ? 'Cut target that day' : 'Deficit target', pSel.deficitTarget ? fmt(pSel.deficitTarget) : 'maintain'],
     ['Burn estimate', fmt(dailyBurn(profile))],
     ...(hasFood(d)
       ? (allMeals(meals).map((m) => [m.label, mealTotals(d)[m.value] ?? 0]).filter(([, v]) => (v as number) > 0).map(([l, v]) => [l as string, fmt(v as number)]) as [string, string][])
@@ -88,10 +94,10 @@ export default function CalendarScreen() {
     ['Eaten', hasFood(d) ? fmt(eaten(d)) : 'not logged'],
     ['Exercise', fmt(exercised(d))],
   ];
-  const tgt = profile.deficitTarget;
+  const tgt = pSel.deficitTarget;
   const describe = (v: number) => {
     const n = netVsBurn(v, tgt);
-    return `${n <= 0 ? `${fmt(-n)} deficit` : `${fmt(n)} surplus`} · ${v <= 0 ? `${fmt(-v)} past goal` : `${fmt(v)} from goal`}`;
+    return `${n <= 0 ? `${fmt(-n)} deficit` : `${fmt(n)} surplus`}${tgt ? ` · ${v <= 0 ? `${fmt(-v)} past goal` : `${fmt(v)} from goal`}` : ''}`;
   };
   if (lv != null) rows.push([isToday ? 'So far today' : 'As logged', describe(lv)]);
   if (sv != null) rows.push(['Scale-adjusted', describe(sv)]);
@@ -126,9 +132,11 @@ export default function CalendarScreen() {
           <View key={r} style={{ flexDirection: 'row', gap: 4, marginTop: 4 }}>
             {cells.slice(r * 7, r * 7 + 7).map((k, i) => {
               if (!k) return <View key={i} style={{ flex: 1 }} />;
-              const v = finalValue(profile, days, trend, k, view, todayK, now);
-              const t = tone(v, profile.deficitTarget);
-              const net = v != null ? netVsBurn(v, profile.deficitTarget) : null;
+              const pk = pOn(k);
+              const v = finalValue(pk, days, trend, k, view, todayK, now);
+              const t = tone(v, pk.deficitTarget);
+              const net = v != null ? netVsBurn(v, pk.deficitTarget) : null;
+              const cutDay = activePlan(profile, k) === 'cut' && k <= todayK;
               const on = k === sel;
               return (
                 <Pressable
@@ -136,10 +144,11 @@ export default function CalendarScreen() {
                   accessibilityLabel={`${parseKey(k).toDateString()}${net != null && v != null ? `, ${net <= 0 ? `deficit ${fmt(-net)}` : `surplus ${fmt(net)}`}, ${v <= 0 ? `${fmt(-v)} past goal` : `${fmt(v)} from goal`}` : ''}`}
                   onPress={() => setSel(k)}
                   style={{ flex: 1, aspectRatio: 0.95, borderRadius: 10, borderWidth: on || k === todayK ? 2 : 1, borderColor: on ? C.ink : k === todayK ? C.glow : t.line, backgroundColor: t.bg, padding: 3, justifyContent: 'space-between', alignItems: 'center', opacity: v == null && k <= todayK ? 0.6 : 1 }}>
+                  {cutDay && <View style={{ position: 'absolute', top: 2, right: 6, width: 14, height: 3, borderRadius: 2, backgroundColor: C.glow, opacity: 0.8 }} />}
                   <Text style={{ color: C.dim, fontSize: 11, alignSelf: 'flex-start' }}>{parseKey(k).getDate()}</Text>
                   <View style={{ alignItems: 'center' }}>
                     <Text numberOfLines={1} adjustsFontSizeToFit style={{ fontFamily: F.digits, color: t.fg, fontSize: 13 }}>{net != null ? short(net) : ''}</Text>
-                    <Text numberOfLines={1} adjustsFontSizeToFit style={{ color: C.dim, fontSize: 10, fontVariant: ['tabular-nums'] }}>{v != null ? short(v) : ''}</Text>
+                    <Text numberOfLines={1} adjustsFontSizeToFit style={{ color: C.dim, fontSize: 10, fontVariant: ['tabular-nums'] }}>{v != null && pk.deficitTarget ? short(v) : ''}</Text>
                   </View>
                   <View style={{ width: 5, height: 5, borderRadius: 3, backgroundColor: days[k]?.weightLb ? C.ink : 'transparent' }} />
                 </Pressable>
@@ -150,7 +159,7 @@ export default function CalendarScreen() {
         <Text style={[s.dim, { marginTop: 10 }]}>
           {view === 'scale'
             ? 'Scale-adjusted: each finished day uses the deficit your trend weight says really happened. Days without enough weigh-ins fall back to what you logged.'
-            : 'Top number: your real deficit (−) or surplus (+) against your burn. Small number: distance from your goal. Green hit the goal, teal was still a deficit, red was a surplus. A dot marks a weigh-in.'}
+            : `Top number: your real deficit (−) or surplus (+) against your burn. Small number: distance from your goal. Green hit the goal, teal was still a deficit, red was a surplus. A dot marks a weigh-in${profile.plan === 'cut' ? '; a short bar marks days in your cut' : ''}.`}
         </Text>
 
         <View style={[s.card, { marginTop: 12 }]}>

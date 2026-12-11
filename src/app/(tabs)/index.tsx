@@ -4,9 +4,10 @@ import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import {
-  dailyBurn, dayGrade, dayStart, netVsBurn, kitchen, mealForTime, mealLabel, mealTotals, overallClock, todayClock, todayKey,
-  type Days, type Meal, type Profile,
+  addDays, dailyBurn, dayGrade, dayStart, endOfDayLogged, hasFood, kitchen, mealForTime, mealLabel, mealTotals, netVsBurn,
+  overallClock, parseKey, todayClock, todayKey, trendWeights, type Days, type Meal, type Profile,
 } from '@/core/clock';
+import { activePlan, planTargets, type PhaseProgress } from '@/core/plan';
 import { useStore } from '@/data/store';
 import { Button, Segmented } from '@/ui/Button';
 import { FoodSearch } from '@/ui/FoodSearch';
@@ -70,9 +71,16 @@ function dayStartAt(p: Profile, now: Date) {
   return next;
 }
 
-function Clock({ profile, days, mode }: { profile: Profile; days: Days; mode: 'today' | 'overall' }) {
+function Clock({ profile: base, days, mode }: { profile: Profile; days: Days; mode: 'today' | 'overall' }) {
   const now = useNow(20);
+  const todayK = todayKey(base, now);
+  const plans = planTargets(base, days, todayK, now);
+  const plan = activePlan(base, todayK);
+  const profile = plans.profileOn(todayK); // today's target in force (cut: adjusted daily; maintain: 0)
+
   if (mode === 'overall') {
+    if (plan === 'cut' && plans.cut) return <CutView profile={base} c={plans.cut.progress} />;
+    if (plan === 'maintain') return <MaintainView profile={base} days={days} todayK={todayK} now={now} />;
     const o = overallClock(profile, days, now);
     const sameYear = o.goalDate.getFullYear() === now.getFullYear();
     const when = o.goalDate.toLocaleDateString('en-US', sameYear ? { month: 'short', day: 'numeric' } : { month: 'short', year: 'numeric' });
@@ -94,35 +102,36 @@ function Clock({ profile, days, mode }: { profile: Profile; days: Days; mode: 't
       </>
     );
   }
-  const t = todayClock(profile, days[todayKey(profile, now)], now);
+
+  const target = profile.deficitTarget;
+  const maintain = target === 0;
+  const t = todayClock(profile, days[todayK], now);
   const beyond = t.value <= 0;
   const room = t.roomToEat;
   const k = kitchen(profile, now);
-  // Green: goal reached. Teal: still under your burn. Red: over it.
-  const gradeColor = (v: number) => ({ goal: C.glow, deficit: C.teal, surplus: C.coral })[dayGrade(v, profile.deficitTarget)];
+  // Green: goal reached (maintenance: under your burn). Teal: under your burn but short of the goal. Red: over your burn.
+  const gradeColor = (v: number) => ({ goal: C.glow, deficit: C.teal, surplus: C.coral })[dayGrade(v, target)];
   const closed = !!k && !k.open;
+  const endNet = netVsBurn(t.endIfDone, target);
+  const by = profile.dayStartHour || closed ? `by ${clockTime(k?.nextStart ?? dayStartAt(profile, now))}` : 'tonight';
+  const goalWord = maintain ? 'maintenance' : 'zero or beyond';
+  const text = closed
+    ? endNet > 0
+      ? `Kitchen closed. You’ll finish with a ${fmt(endNet)} surplus ${by}.`
+      : maintain || t.endIfDone > 0
+        ? `Kitchen closed. You’ll finish with a ${fmt(-endNet)} deficit ${by}${maintain ? '' : `, ${fmt(t.endIfDone)} from your goal`}.`
+        : `Kitchen closed. You’ll finish ${fmt(-t.endIfDone)} past your goal ${by}.`
+    : room > 0
+      ? `Eat ${fmt(room)} or less ${k ? `before ${clockTime(k.closeAt)}` : 'for the rest of today'} and you finish at ${goalWord}.`
+      : endNet <= 0
+        ? `You’ll miss the goal by ${fmt(-room)}, but eating nothing more still ends the day with a ${fmt(-endNet)} deficit.`
+        : `Even eating nothing more, you’d finish with a ${fmt(endNet)} surplus ${by}.`;
+  const color = closed || room <= 0 ? gradeColor(t.endIfDone) : beyond ? C.glow : C.ink;
   return (
     <>
-      <Text style={[s.dim, { textAlign: 'center' }]}>today’s deficit countdown</Text>
+      <Text style={[s.dim, { textAlign: 'center' }]}>{plan === 'maintain' ? 'today’s balance vs your burn' : plan === 'cut' ? 'today’s cut countdown' : 'today’s deficit countdown'}</Text>
       <Digits value={t.value} color={gradeColor(t.value)} />
-      {(() => {
-        // Where the day ends if nothing more is eaten: past the goal, still a deficit, or a surplus
-        const endNet = netVsBurn(t.endIfDone, profile.deficitTarget);
-        const by = profile.dayStartHour || closed ? `by ${clockTime(k?.nextStart ?? dayStartAt(profile, now))}` : 'tonight';
-        const text = closed
-          ? t.endIfDone <= 0
-            ? `Kitchen closed. You’ll finish ${fmt(-t.endIfDone)} past your goal ${by}.`
-            : endNet <= 0
-              ? `Kitchen closed. You’ll finish with a ${fmt(-endNet)} deficit ${by}, ${fmt(t.endIfDone)} from your goal.`
-              : `Kitchen closed. You’ll finish with a ${fmt(endNet)} surplus ${by}.`
-          : room > 0
-            ? `Eat ${fmt(room)} or less ${k ? `before ${clockTime(k.closeAt)}` : 'for the rest of today'} and you finish at zero or beyond.`
-            : endNet <= 0
-              ? `You’ll miss the goal by ${fmt(-room)}, but eating nothing more still ends the day with a ${fmt(-endNet)} deficit.`
-              : `Even eating nothing more, you’d finish with a ${fmt(endNet)} surplus ${by}.`;
-        const color = closed || room <= 0 ? gradeColor(t.endIfDone) : beyond ? C.glow : C.ink;
-        return <Text style={[s.body, { textAlign: 'center', fontWeight: '600', color }]}>{text}</Text>;
-      })()}
+      <Text style={[s.body, { textAlign: 'center', fontWeight: '600', color }]}>{text}</Text>
       {k && !closed && (
         <Text style={[s.dim, { textAlign: 'center', color: C.coral, marginTop: 4, fontVariant: ['tabular-nums'] }]}>
           Kitchen closes in {hm(k.msLeft)}
@@ -130,10 +139,71 @@ function Clock({ profile, days, mode }: { profile: Profile; days: Days; mode: 't
       )}
       <View style={[s.row, { marginTop: 14 }]}>
         <Stat value={closed ? 'closed' : room > 0 ? fmt(room) : '0'} label={closed ? 'kitchen' : 'you can still eat'} />
-        <Stat value={fmt(profile.deficitTarget)} label="deficit target" />
+        <Stat value={maintain ? 'maintain' : fmt(target)} label={plan === 'cut' ? 'today’s cut target' : maintain ? 'today’s plan' : 'deficit target'} />
         <Stat value={fmt(dailyBurn(profile))} label="daily burn" />
       </View>
       <Bar frac={t.frac} color={C.dim} />
+    </>
+  );
+}
+
+const shortDate = (k: string) => parseKey(k).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+
+/** Cut phase: the whole phase's calorie bank, counting down live. */
+function CutView({ profile, c }: { profile: Profile; c: PhaseProgress }) {
+  const ph = profile.phase!;
+  const ahead = c.ahead >= 0;
+  return (
+    <>
+      <Text style={[s.dim, { textAlign: 'center' }]}>calories left in this cut</Text>
+      <Digits value={c.remaining} color={ahead ? C.glow : C.teal} />
+      <Text style={[s.body, { textAlign: 'center', fontWeight: '600', color: ahead ? C.glow : C.teal }]}>
+        Day {c.day} of {c.days} · {Math.abs(c.ahead) < 50 ? 'on pace' : `${fmt(Math.abs(c.ahead))} ${ahead ? 'ahead of' : 'behind'} pace`}. Today’s target is {fmt(c.todayTarget)}.
+      </Text>
+      <View style={[s.row, { marginTop: 14 }]}>
+        <Stat value={Math.max(0, c.remaining / 3500).toFixed(1)} label={`of ${ph.lbs} lb left`} />
+        <Stat value={shortDate(ph.end)} label="cut ends" />
+        <Stat value={`${Math.max(0, Math.min(100, (c.achieved / c.total) * 100)).toFixed(1)}%`} label="banked" />
+      </View>
+      <Bar frac={c.achieved / c.total} color={ahead ? C.glow : C.teal} />
+    </>
+  );
+}
+
+/** Maintenance: last 7 days' balance against your burn, plus the weight trend. */
+function MaintainView({ profile, days, todayK, now }: { profile: Profile; days: Days; todayK: string; now: Date }) {
+  const p0 = { ...profile, deficitTarget: 0 };
+  let net = 0;
+  let logged = 0;
+  for (let i = 0; i < 7; i++) {
+    const k = addDays(todayK, -i);
+    const v = i === 0 ? todayClock(p0, days[k], now).value : endOfDayLogged(p0, days[k]);
+    if (v != null && (i === 0 || hasFood(days[k]))) {
+      net += v;
+      logged++;
+    }
+  }
+  const trend = trendWeights(days);
+  const tKeys = Object.keys(trend).filter((k) => k <= todayK).sort();
+  const latest = tKeys.length ? trend[tKeys[tKeys.length - 1]] : null;
+  const twoWeeks = tKeys.filter((k) => k <= addDays(todayK, -14));
+  const before = twoWeeks.length ? trend[twoWeeks[twoWeeks.length - 1]] : null;
+  const change = latest != null && before != null ? latest - before : null;
+  const cutEnded = profile.plan === 'cut' && profile.phase && todayK > profile.phase.end;
+  return (
+    <>
+      <Text style={[s.dim, { textAlign: 'center' }]}>7-day balance vs your burn</Text>
+      <Digits value={net} color={net <= 0 ? C.glow : C.coral} />
+      <Text style={[s.body, { textAlign: 'center', fontWeight: '600' }]}>
+        {cutEnded ? `Your cut ended ${shortDate(profile.phase!.end)}. You’re in maintenance. ` : ''}
+        {net <= 0 ? `${fmt(-net)} under your burn this week.` : `${fmt(net)} over your burn this week.`}
+        {change != null ? ` Trend weight ${change <= 0 ? 'down' : 'up'} ${Math.abs(change).toFixed(1)} lb in 2 weeks.` : ''}
+      </Text>
+      <View style={[s.row, { marginTop: 14 }]}>
+        <Stat value={logged ? `${net / logged > 0 ? '+' : net < 0 ? '−' : ''}${fmt(Math.abs(net / logged))}` : '—'} label="average a day" />
+        <Stat value={latest != null ? latest.toFixed(1) : '—'} label="trend weight" />
+        <Stat value={`${logged} of 7`} label="days logged" />
+      </View>
     </>
   );
 }
@@ -190,6 +260,8 @@ export default function ClockScreen() {
   }
 
   const entries = today?.entries ?? [];
+  const plan = activePlan(profile, todayK);
+  const overallLabel = plan === 'cut' ? 'Cut phase' : plan === 'maintain' ? 'Maintenance' : 'Overall goal';
   const workoutFavs = favorites.filter((f) => f.kind === 'exercise');
   return (
     <SafeAreaView style={s.screen} edges={['top']}>
@@ -199,7 +271,7 @@ export default function ClockScreen() {
           <Text style={s.dim}>{new Date().toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}</Text>
         </View>
         <View style={{ backgroundColor: C.panel, borderColor: C.line, borderWidth: 1, borderRadius: 22, padding: 16, gap: 6 }}>
-          <Segmented value={mode} onChange={setMode} options={[{ value: 'today', label: 'Today' }, { value: 'overall', label: 'Overall goal' }]} />
+          <Segmented value={mode} onChange={setMode} options={[{ value: 'today', label: 'Today' }, { value: 'overall', label: overallLabel }]} />
           <Clock profile={profile} days={days} mode={mode} />
         </View>
 
