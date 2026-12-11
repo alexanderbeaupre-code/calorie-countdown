@@ -1,5 +1,5 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import { createElement, useEffect, useState } from 'react';
+import { createElement, useEffect, useRef, useState } from 'react';
 import { Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -9,6 +9,7 @@ import { checkGoal, checkPhase, daysInclusive, impliedGoalDate, phaseKind, planT
 import { useStore } from '@/data/store';
 import { supabase } from '@/lib/supabase';
 import { Button, Segmented } from '@/ui/Button';
+import { Confirm } from '@/ui/Confirm';
 import { CronometerImport } from '@/ui/CronometerImport';
 import { DateField } from '@/ui/DateField';
 import { unlockNote } from '@/core/burn';
@@ -447,14 +448,24 @@ function KcalField({ label, value, onChange }: { label: string; value: number; o
 function MealsSection() {
   const { profile: p, rawProfile, days, setPrefs, meals, addMeal, removeMeal } = useStore();
   const [name, setName] = useState('');
-  if (!p || !rawProfile) return null;
-  const todayK = todayKey(p);
-  const pt = planTargets(p, days, todayK, new Date()).profileOn(todayK);
+  const [ask, setAsk] = useState(false);
+  const pt = p ? planTargets(p, days, todayKey(p), new Date()).profileOn(todayKey(p)) : null;
+  const burnNow = pt ? dailyBurn(pt) : 0;
+  const target = pt ? burnNow - pt.deficitTarget : 0;
   const plan = mealPlanOf(rawProfile, meals);
   const list = planList(plan);
-  const burnNow = dailyBurn(pt);
-  const target = burnNow - pt.deficitTarget;
   const total = list.reduce((a, m) => a + m.kcal, 0);
+  // when the mode (or goal) moves the daily target, offer to resize the meals to match
+  const mode = p?.plan;
+  const was = useRef<{ mode?: string; target: number } | null>(null);
+  useEffect(() => {
+    if (!pt) return;
+    const prev = was.current;
+    was.current = { mode, target };
+    if (prev && (prev.mode !== mode || Math.abs(prev.target - target) >= 20) && Math.abs(total - target) >= 20 && total > 0 && target > 0) setAsk(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode, Math.round(target)]);
+  if (!p || !rawProfile || !pt) return null;
   const gap = total - target;
   const save = (key: PlanMeal, patch: Partial<MealSlot>) => setPrefs({ mealPlan: { ...plan, [key]: { ...plan[key], ...patch } } });
   const own = (key: string) => meals.some((m) => m.value === key);
@@ -477,6 +488,9 @@ function MealsSection() {
   };
   return (
     <>
+      <Confirm open={ask} title="Adjust your meals to match?"
+        body={`Your daily target is now ${fmt(target)}, but your meals add up to ${fmt(total)}. Resize each meal by the same share so they add up to ${fmt(target)}? Times stay the same.`}
+        confirm="Adjust my meals" onConfirm={() => { fit(); setAsk(false); }} onCancel={() => setAsk(false)} />
       <Text style={[s.dim, { marginBottom: 8 }]}>
         When you eat and how much. Your daily target is {fmt(target)} (burn {fmt(burnNow)} {pt.deficitTarget >= 0 ? `− ${fmt(pt.deficitTarget)} deficit` : `+ ${fmt(-pt.deficitTarget)} surplus`}); workouts you log add to it. Set a meal to 0 to skip it. These meals are your food pills on the Clock, in time order, and the Next meal clock counts down to each one.
       </Text>
