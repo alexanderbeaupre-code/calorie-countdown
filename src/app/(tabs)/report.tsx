@@ -1,5 +1,5 @@
-import { router } from 'expo-router';
-import { useState } from 'react';
+import { router, useLocalSearchParams } from 'expo-router';
+import { useEffect, useState } from 'react';
 import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -468,6 +468,11 @@ export default function ReportScreen() {
   const todayK = todayKey(profile);
   const [range, setRange] = useState<Range>('day');
   const [day, setDay] = useState(todayK);
+  // Calendar's "Open in Report" sends a day (t forces a re-open of the same day)
+  const params = useLocalSearchParams<{ day?: string; t?: string }>();
+  useEffect(() => {
+    if (params.day && /^\d{4}-\d{2}-\d{2}$/.test(params.day) && params.day <= todayK) { setDay(params.day); setRange('day'); }
+  }, [params.day, params.t]);
 
   if (!profile) {
     return (
