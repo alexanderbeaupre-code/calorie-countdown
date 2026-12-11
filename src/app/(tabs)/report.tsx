@@ -21,7 +21,7 @@ import { useScrollLock } from '@/ui/scrollLock';
 import { BioRows, Biometrics } from '@/ui/Biometrics';
 import { NoteRows, Notes } from '@/ui/Notes';
 import { FoodSearch } from '@/ui/FoodSearch';
-import { EntryRow, StarButton } from '@/ui/LogList';
+import { BLOCK, EntryRow, StarButton } from '@/ui/LogList';
 import { SoupIcon } from '@/ui/SoupIcon';
 import { NutrientBlock } from '@/ui/NutrientBlock';
 import { TrendExplainer } from '@/ui/TrendExplainer';
@@ -91,7 +91,7 @@ function DayLogCards({ day }: { day: string }) {
               {saved?.key === g.key && <Text style={[s.dim, { marginTop: 6 }]}>{saved.msg}</Text>}
               {on && (g.key === 'exercise' ? <View style={{ marginTop: 8 }}><ExerciseSearch day={day} /></View> : <View style={{ marginTop: 8 }}><FoodSearch meal={g.key as Meal} day={day} /></View>)}
               {g.items.length > 0 && (
-                <View style={{ backgroundColor: C.bg, borderRadius: 12, overflow: 'hidden', marginTop: 8 }}>
+                <View style={BLOCK}>
                   {g.items.map((e) => <EntryRow key={e.id} day={day} entry={e} card={g.key} inset />)}
                 </View>
               )}
@@ -152,7 +152,7 @@ function DayReport({ day, setDay, todayK }: { day: string; setDay: (k: string) =
       </View>
       <View style={[s.card, { flexDirection: 'row', justifyContent: 'space-around' }]}>
         {[
-          { label: 'Eaten', value: `+${fmt(food)}`, color: C.coral },
+          { label: 'Eaten', value: food ? `+${fmt(food)}` : '0', color: C.coral },
           { label: 'Burned (exercise)', value: moved ? `−${fmt(moved)}` : '0', color: C.glow },
           { label: 'Net', value: fmt(food - moved), color: C.ink },
         ].map((x) => (

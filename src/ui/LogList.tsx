@@ -84,7 +84,7 @@ function EntryEditor({ day, entry, onDone }: { day: string; entry: Entry; onDone
         </View>
       )}
       <View style={s.row}>
-        <Button label="Save" primary tone={food ? 'food' : 'move'} disabled={!ok} onPress={save} />
+        <Button label="Save" primary tone={food ? 'food' : 'move'} disabled={!ok} onPress={save} style={{ flex: 1 }} />
         <Button label="Cancel" onPress={onDone} />
       </View>
     </View>
@@ -115,7 +115,7 @@ function RowBase({ title, at, timeSet, value, valueColor, inset, left, actions, 
     <View ref={rowRef as never} style={lifted ? { transform: [{ translateY: lifted.dy }], zIndex: 5, opacity: 0.9 } : undefined}>
       <Pressable onPress={() => setOpen(!open)} accessibilityRole="button" accessibilityState={{ expanded: open }} accessibilityLabel={`${label}, ${value}`}
         style={(st) => [s.row, { justifyContent: 'space-between', paddingVertical: 8, paddingHorizontal: inset ? 12 : 0, borderBottomWidth: 1, borderBottomColor: C.line,
-          backgroundColor: lifted || hov(st) ? C.panel : C.bg }]}>
+          backgroundColor: lifted || hov(st) ? C.track : 'transparent' }]}>
         {left}
         <View style={{ flex: 1 }}>
           <Text style={s.body} numberOfLines={2}>{title}</Text>
@@ -135,10 +135,10 @@ function RowBase({ title, at, timeSet, value, valueColor, inset, left, actions, 
         </Pressable>
       </Pressable>
       {open && (
-        <View style={[s.row, { justifyContent: 'flex-end', gap: 4, paddingVertical: 4, paddingHorizontal: inset ? 8 : 0, borderBottomWidth: 1, borderBottomColor: C.line, backgroundColor: C.bg }]}>
+        <View style={[s.row, { justifyContent: 'flex-end', gap: 4, paddingVertical: 4, paddingHorizontal: inset ? 8 : 0, borderBottomWidth: 1, borderBottomColor: C.line }]}>
           {actions.map((a) => (
             <Pressable key={a.label} onPress={() => { setOpen(false); a.onPress(); }} accessibilityRole="button" accessibilityLabel={a.label}
-              style={(st) => ({ paddingHorizontal: 12, minHeight: 34, justifyContent: 'center', borderRadius: 8, backgroundColor: hov(st) ? C.panel : 'transparent' })}>
+              style={(st) => ({ paddingHorizontal: 12, minHeight: 34, justifyContent: 'center', borderRadius: 8, backgroundColor: hov(st) ? C.track : 'transparent' })}>
               <Text style={{ color: C.ink, fontSize: 14 }}>{a.label}</Text>
             </Pressable>
           ))}
@@ -184,6 +184,11 @@ export function EntryRow({ day, entry, card, inset }: { day: string; entry: Entr
 
 type GroupKey = 'food' | 'exercise' | 'all';
 
+/** The rounded black block every log list sits in (Clock, Report, Biometrics, Notes). */
+export const BLOCK = { backgroundColor: C.bg, borderRadius: 12, overflow: 'hidden' as const, marginTop: 8 };
+/** The same block on the Clock, where the page itself is black: a panel with a hairline border. */
+export const PAGE_BLOCK = { ...BLOCK, backgroundColor: C.panel, borderWidth: 1, borderColor: C.line };
+
 /** Entries for one day, grouped. `show` limits to foods (by meal) or exercise. */
 export function LogList({ day, entries, show = 'all', meal, empty }: { day: string; entries: Entry[]; show?: GroupKey; meal?: Meal; empty?: string }) {
   const { meals } = useStore();
@@ -193,8 +198,8 @@ export function LogList({ day, entries, show = 'all', meal, empty }: { day: stri
     const mine = items.filter((e) => e.kind === 'food' && mealOf(e) === meal);
     if (!mine.length) return empty ? <Text style={[s.dim, { marginTop: 10 }]}>{empty}</Text> : null;
     return (
-      <View ref={(r) => dz?.card(meal, r as never)} style={{ marginTop: 8 }}>
-        {mine.map((e) => <EntryRow key={e.id} day={day} entry={e} card={meal} />)}
+      <View ref={(r) => dz?.card(meal, r as never)} style={PAGE_BLOCK}>
+        {mine.map((e) => <EntryRow key={e.id} day={day} entry={e} card={meal} inset />)}
       </View>
     );
   }
@@ -209,12 +214,12 @@ export function LogList({ day, entries, show = 'all', meal, empty }: { day: stri
   return (
     <View>
       {groups.map((g) => (
-        <View key={g.key} ref={(r) => dz?.card(g.key, r as never)} style={{ marginTop: 12 }}>
-          <View style={[s.row, { justifyContent: 'space-between' }]}>
+        <View key={g.key} ref={(r) => dz?.card(g.key, r as never)} style={{ marginTop: show === 'all' ? 12 : 0 }}>
+          {show === 'all' && <View style={[s.row, { justifyContent: 'space-between' }]}>
             <Text style={[s.dim, { fontWeight: '700', color: C.ink }]}>{g.title}</Text>
             <Text style={[s.dim, { fontVariant: ['tabular-nums'] }]}>{g.sign}{fmt(g.items.reduce((a, e) => a + e.kcal, 0))}</Text>
-          </View>
-          {g.items.map((e) => <EntryRow key={e.id} day={day} entry={e} card={g.key} />)}
+          </View>}
+          <View style={PAGE_BLOCK}>{g.items.map((e) => <EntryRow key={e.id} day={day} entry={e} card={g.key} inset />)}</View>
         </View>
       ))}
     </View>
