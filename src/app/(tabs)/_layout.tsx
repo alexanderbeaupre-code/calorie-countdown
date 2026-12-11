@@ -1,6 +1,7 @@
 import { Tabs } from 'expo-router';
 import { Platform, Text, type ColorValue } from 'react-native';
 
+import { MissedDays } from '@/ui/MissedDays';
 import { C, useThemeMode } from '@/ui/theme';
 
 const icon = (glyph: string) =>
@@ -11,6 +12,8 @@ const icon = (glyph: string) =>
 export default function TabLayout() {
   useThemeMode(); // re-render on light/dark switch
   return (
+    <>
+    <MissedDays />
     <Tabs
       screenOptions={{
         headerShown: false,
@@ -24,5 +27,6 @@ export default function TabLayout() {
       <Tabs.Screen name="calendar" options={{ title: 'Calendar', tabBarIcon: icon('▦') }} />
       <Tabs.Screen name="settings" options={{ title: 'Settings', tabBarIcon: icon('⚙') }} />
     </Tabs>
+    </>
   );
 }
