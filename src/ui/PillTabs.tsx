@@ -54,7 +54,8 @@ export function PillTabs({ pills, value, onChange, color, soft, onAdd, adding, r
       <View style={{ flexDirection: 'row', gap: 6 }} {...pan.panHandlers}>
         {pills.map((p, i) => {
           const on = p.key === value;
-          const x = onRemove && removable.includes(p.key);
+          // only a pill with nothing logged today can be removed; logged items are removed from the log first
+          const x = onRemove && removable.includes(p.key) && p.sub === '—';
           const lifted = drag?.from === i;
           return (
             <Pressable key={p.key} onPress={() => onChange(p.key)} onLongPress={onReorder ? () => set({ from: i, dx: 0 }) : undefined} delayLongPress={300}

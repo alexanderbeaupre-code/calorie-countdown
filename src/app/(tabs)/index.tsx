@@ -17,6 +17,7 @@ import { Biometrics } from '@/ui/Biometrics';
 import { Notes } from '@/ui/Notes';
 import { ExerciseSearch } from '@/ui/ExerciseSearch';
 import { FoodSearch } from '@/ui/FoodSearch';
+import { DragZone, dropEntry } from '@/ui/DragSort';
 import { LogList } from '@/ui/LogList';
 import { MealTabs } from '@/ui/MealTabs';
 import { C, F, fmt, hov, s, useThemeMode } from '@/ui/theme';
@@ -359,7 +360,7 @@ function Bar({ frac, color }: { frac: number; color: string }) {
 
 export default function ClockScreen() {
   useThemeMode(); // re-render on light/dark switch
-  const { profile, rawProfile, days, mode, setMode, meals, setDayStatus, burn } = useStore();
+  const { profile, rawProfile, days, mode, setMode, meals, setDayStatus, burn, updateEntry } = useStore();
   const [meal, setMeal] = useState<Meal>(() => planMealAt(mealPlanOf(rawProfile, meals), new Date()));
   const todayK = todayKey(profile);
   const today = days[todayK];
@@ -415,7 +416,9 @@ export default function ClockScreen() {
         <MealTabs value={meal} onChange={setMeal} totals={mealTotals(today)} />
         <View style={{ height: 8 }} />
         <FoodSearch meal={meal} />
-        <LogList day={todayK} entries={entries} meal={meal} empty={`Nothing in ${mealLabel(meal, meals)} yet today. Search above to add food.`} />
+        <DragZone onDrop={(id, card, i) => { const p = dropEntry(entries, id, card, i); if (p) updateEntry(todayK, id, p); }}>
+          <LogList day={todayK} entries={entries} meal={meal} empty={`Nothing in ${mealLabel(meal, meals)} yet today. Search above to add food.`} />
+        </DragZone>
 
         <View style={[s.row, { alignItems: 'baseline', marginTop: 24, marginBottom: 10 }]}>
           <Text style={[s.h2, { color: C.glow, marginTop: 0, marginBottom: 0 }]}>Move</Text>
@@ -425,7 +428,9 @@ export default function ClockScreen() {
           </Text>
         </View>
         <ExerciseSearch />
-        <LogList day={todayK} entries={entries} show="exercise" />
+        <DragZone onDrop={(id, card, i) => { const p = dropEntry(entries, id, card, i); if (p) updateEntry(todayK, id, p); }}>
+          <LogList day={todayK} entries={entries} show="exercise" />
+        </DragZone>
 
         <Biometrics day={todayK} today={today} />
         <Notes day={todayK} log={today} />
