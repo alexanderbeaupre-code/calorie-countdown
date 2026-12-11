@@ -205,17 +205,18 @@ export function mealClock(plan: MealPlan, p: Profile, d: DayLog | undefined, now
     const lg = logged[key] ?? 0;
     return { key, label, at, kcal, planned: kcal, t: mt, logged: lg, closed: lg > 0 || t >= mt + 90 * 60_000 };
   });
-  // Workouts are bonus calories, earned the moment they're logged: they never change a meal's size.
-  // A meal eaten past its size spends bonus first; only what's beyond the bonus comes out of later meals.
+  // Settle in order: closed meals' leftovers and overages net out against each other first. Only a net
+  // overage touches the workout bonus (earned the moment it's logged); what's still over, or any net
+  // leftover, is shared over the meals still open in proportion to their sizes.
   const moved = exercised(d);
+  let carry = 0;
+  for (const m of base) if (m.closed) { carry += m.kcal - m.logged; m.kcal = m.logged; }
   let bonus = moved;
-  for (const m of base) {
-    if (!m.closed || m.logged <= m.kcal || bonus <= 0) continue;
-    const take = Math.min(bonus, m.logged - m.kcal);
-    bonus -= take;
-    m.kcal += take;
-  }
-  const meals = settleClosed(base);
+  if (carry < 0) { const take = Math.min(bonus, -carry); bonus -= take; carry += take; }
+  const open = base.filter((m) => !m.closed);
+  const openKcal = open.reduce((a, m) => a + m.kcal, 0);
+  if (carry && open.length) for (const m of open) m.kcal = Math.max(0, m.kcal + (openKcal > 0 ? (carry * m.kcal) / openKcal : carry / open.length));
+  const meals = base;
   const left = dailyEatTarget(p) + moved - eaten(d);
   const next = meals.find((m) => !m.closed) ?? null;
   const i = next ? meals.indexOf(next) : -1;

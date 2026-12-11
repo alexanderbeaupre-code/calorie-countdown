@@ -151,3 +151,20 @@ test('bonus: a meal that runs over spends workout calories first', async () => {
   assert.equal(c.bonus, 100);
   assert.equal(Math.round(c.size), 200);
 });
+
+test('settle in order: leftovers and overages net out before the workout bonus is touched', async () => {
+  const { mealClock } = await import('../src/core/mealplan.ts');
+  const plan = { breakfast: { at: 480, kcal: 330 }, lunch: { at: 750, kcal: 460 }, snack: { at: 930, kcal: 160 }, dinner: { at: 1110, kcal: 540 } };
+  const p = { weightLb: 166, goalLb: 150, heightIn: 67, age: 37, sex: 'm' as const, activity: 1.375, deficitTarget: 500, burnOverride: 2000, dayStartHour: 0 };
+  const at = (h: number) => new Date(2026, 11, 11, h, 0).getTime();
+  const d = { entries: [
+    { id: 'b', kind: 'food' as const, kcal: 122, label: 'b', at: at(8), meal: 'breakfast' },
+    { id: 'r', kind: 'exercise' as const, kcal: 346, label: 'run', at: at(10) },
+    { id: 'l', kind: 'food' as const, kcal: 722, label: 'l', at: at(12), meal: 'lunch' },
+    { id: 's', kind: 'food' as const, kcal: 175, label: 's', at: at(15), meal: 'snack' },
+  ] };
+  const c = mealClock(plan as never, p, d, new Date(2026, 11, 11, 17, 0));
+  // 208 under − 277 over = 69 net over, paid from the 346 bonus: Earned 277, dinner as planned
+  assert.equal(c.bonus, 277);
+  assert.equal(Math.round(c.size), 540);
+});
