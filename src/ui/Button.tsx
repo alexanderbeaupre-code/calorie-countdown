@@ -49,8 +49,8 @@ export function Segmented<T extends string>({ value, options, onChange, tone }: 
             accessibilityRole="tab"
             accessibilityState={{ selected: on }}
             onPress={() => onChange(o.value)}
-            style={{ paddingHorizontal: 14, minHeight: 38, justifyContent: 'center', borderRadius: 10, backgroundColor: on ? soft(tone) : 'transparent' }}>
-            <Text style={{ color: on ? accent(tone) : C.dim, fontSize: 14, fontWeight: '600' }}>{o.label}</Text>
+            style={{ paddingHorizontal: 14, minHeight: 38, justifyContent: 'center', borderRadius: 10, backgroundColor: on ? (tone ? soft(tone) : C.line) : 'transparent' }}>
+            <Text style={{ color: on ? (tone ? accent(tone) : C.ink) : C.dim, fontSize: 14, fontWeight: '600' }}>{o.label}</Text>
           </Pressable>
         );
       })}
