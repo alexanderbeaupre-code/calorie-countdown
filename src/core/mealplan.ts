@@ -5,7 +5,7 @@
  * logged exercise counts as earned right away and is shared out over the meals still ahead.
  * Your own meals (e.g. "Dessert") can join the plan with their own time and size.
  */
-import { dailyBurn, dayStart, eaten, exercised, mealOf, mealTotals, type DayLog, type MealDef, type Profile } from './clock.ts';
+import { dailyBurn, dayStart, eaten, exercised, mealOf, mealTotals, todayKey, type DayLog, type MealDef, type Profile } from './clock.ts';
 
 export type PlanMeal = string; // breakfast, lunch, snack, dinner, or one of your own meals
 export type MealSlot = { at: number; kcal: number; label?: string }; // at = minutes after midnight
@@ -189,36 +189,67 @@ export function nextMeal(plan: MealPlan, p: Profile, d: DayLog | undefined, now:
   return { meals, next, after, left, avail, want, full, value: want - avail, ready, moved, boosted, waiting: false };
 }
 
+export type SkipHow = 'spread' | 'next' | 'bank';
+export type Skipped = { day: string; items: { key: string; how: SkipHow }[] } | null | undefined;
+export type WorkoutUse = { day: string; how: SkipHow } | null | undefined;
+
 /**
- * The Next meal clock, simplified: each meal happens at its set time. A meal closes on its own
- * once food is logged in it (or 90 minutes after its time with nothing logged); what it came in
- * under or over moves to the meals after it. Workouts are separate bonus calories (`bonus`), earned at once
- * and eaten whenever; a meal that runs over spends bonus first. The clock counts down the calories still
- * building until the next meal's time, then shows its size.
+ * The Next meal clock. Each meal happens at its set time and is settled one of two ways: you log food to it
+ * (settles at once), or you mark it skipped. Nothing skips on its own: a meal whose time has passed with
+ * nothing logged stays `pending`, its calories set aside for it, until you log it or skip it.
+ * A skipped meal's calories go where you chose: spread equally over the meals still ahead, onto the next
+ * meal, or banked as bonus ("eat anytime"). Logged meals' leftovers and overages net out in order; only a
+ * net overage spends bonus (workouts are bonus, earned the moment they're logged); the rest is shared over
+ * the meals ahead by size. Workout calories can instead go onto the next meal or spread equally over the meals
+ * ahead (`workoutUse`, today only). The clock counts down the calories still building until the next meal's time.
  */
-export function mealClock(plan: MealPlan, p: Profile, d: DayLog | undefined, now: Date) {
+export function mealClock(plan: MealPlan, p: Profile, d: DayLog | undefined, now: Date, skipped: Skipped = p.skipped, workoutUse: WorkoutUse = p.workoutUse) {
   const t = now.getTime();
+  const day = todayKey(p, now);
+  const skips = skipped?.day === day ? skipped.items : [];
   const logged = mealTotals(d);
   const list = planList(plan).filter((m) => m.kcal > 0 || (logged[m.key] ?? 0) > 0);
   const base = list.map(({ key, label, at, kcal }) => {
-    const mt = atMinute(p, now, at);
     const lg = logged[key] ?? 0;
-    return { key, label, at, kcal, planned: kcal, t: mt, logged: lg, closed: lg > 0 || t >= mt + 90 * 60_000 };
+    const how = lg > 0 ? undefined : skips.find((x) => x.key === key)?.how;
+    return { key, label, at, kcal, planned: kcal, t: atMinute(p, now, at), logged: lg, skipped: how, closed: lg > 0 || !!how, pending: false };
   });
-  // Settle in order: closed meals' leftovers and overages net out against each other first. Only a net
-  // overage touches the workout bonus (earned the moment it's logged); what's still over, or any net
-  // leftover, is shared over the meals still open in proportion to their sizes.
+  // a meal is pending once a later meal's time has come and it still has nothing logged and no skip
+  base.forEach((m, i) => { m.pending = !m.closed && base.slice(i + 1).some((x) => t >= x.t); });
+  const ahead = (i: number) => base.slice(i + 1).filter((x) => !x.closed && !x.pending);
   const moved = exercised(d);
-  let carry = 0;
-  for (const m of base) if (m.closed) { carry += m.kcal - m.logged; m.kcal = m.logged; }
+  const use = workoutUse?.day === day ? workoutUse.how : 'bank';
   let bonus = moved;
+  let carry = 0;
+  base.forEach((m, i) => {
+    if (!m.closed) return;
+    if (m.skipped) {
+      const amount = m.kcal;
+      m.kcal = 0;
+      const rest = ahead(i);
+      if (m.skipped === 'bank' || !rest.length) bonus += amount;
+      else if (m.skipped === 'next') rest[0].kcal += amount;
+      else rest.forEach((x) => { x.kcal += amount / rest.length; });
+      return;
+    }
+    carry += m.kcal - m.logged;
+    m.kcal = m.logged;
+  });
   if (carry < 0) { const take = Math.min(bonus, -carry); bonus -= take; carry += take; }
-  const open = base.filter((m) => !m.closed);
+  const open = base.filter((m) => !m.closed && !m.pending);
   const openKcal = open.reduce((a, m) => a + m.kcal, 0);
   if (carry && open.length) for (const m of open) m.kcal = Math.max(0, m.kcal + (openKcal > 0 ? (carry * m.kcal) / openKcal : carry / open.length));
+  // workout calories you chose to put into meals: what's left of them after covering overages leaves the bonus
+  let workout = 0;
+  if (use !== 'bank' && open.length && bonus > 0) {
+    workout = Math.min(bonus, moved);
+    bonus -= workout;
+    if (use === 'next') open[0].kcal += workout;
+    else for (const m of open) m.kcal += workout / open.length;
+  }
   const meals = base;
   const left = dailyEatTarget(p) + moved - eaten(d);
-  const next = meals.find((m) => !m.closed) ?? null;
+  const next = open[0] ?? null;
   const i = next ? meals.indexOf(next) : -1;
   // calories build evenly from the previous meal's time (last night's final meal for the first)
   // a meal eaten before its time starts the next build when it was eaten, so the clock never sits still
@@ -228,5 +259,9 @@ export function mealClock(plan: MealPlan, p: Profile, d: DayLog | undefined, now
   const frac = next ? Math.min(1, Math.max(0, (t - from) / span)) : 1;
   const size = next ? Math.max(0, Math.min(next.kcal, left)) : 0;
   const toGo = next ? size * (1 - frac) : 0;
-  return { meals, next, size, bonus: Math.max(0, Math.round(Math.min(bonus, left))), toGo, frac, due: !!next && t >= next.t, left };
+  return {
+    meals, next, size, bonus: Math.max(0, Math.round(Math.min(bonus, left))), toGo, frac, due: !!next && t >= next.t, left,
+    workout: Math.round(workout), workoutHow: use, moved,
+    pending: meals.filter((m) => m.pending), skipped: meals.filter((m) => m.skipped),
+  };
 }

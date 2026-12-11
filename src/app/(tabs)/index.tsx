@@ -1,7 +1,7 @@
 import { fastingNow, fastLabel } from '@/core/fasting';
 import { router } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { Modal, Pressable, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import {
@@ -216,8 +216,108 @@ function MealView({ profile, days, todayK, now }: { profile: Profile; days: Days
         </Text>
       </View>
       <Bar frac={c.frac} color={color} />
-      {c.bonus > 0 && <Text style={{ color: C.glow, fontWeight: '700', fontSize: 15, textAlign: 'center' }}>Earned +{fmt(c.bonus)} <Text style={{ color: C.dim, fontWeight: '400' }}>· eat anytime</Text></Text>}
+      <WorkoutLine c={c} todayK={todayK} />
+      <SkipLines c={c} todayK={todayK} />
     </>
+  );
+}
+
+type MealClockResult = ReturnType<typeof mealClock>;
+
+type How = 'spread' | 'next' | 'bank';
+
+/** The same three choices for a skipped meal and for workout calories. */
+function WhereTo({ visible, title, question, ahead, bankLabel, onPick, onClose }: {
+  visible: boolean; title: string; question: string; ahead: string[]; bankLabel: string; onPick: (how: How) => void; onClose: () => void;
+}) {
+  return (
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
+      <Pressable onPress={onClose} style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.6)', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
+        <Pressable onPress={() => {}} accessibilityRole="alert" style={{ width: '100%', maxWidth: 420, backgroundColor: C.panel, borderRadius: 16, borderWidth: 1, borderColor: C.line, padding: 18, gap: 10 }}>
+          <Text style={{ fontFamily: F.digits, fontSize: 18, color: C.ink }}>{title}</Text>
+          <Text style={[s.dim, { color: C.ink }]}>{question}</Text>
+          {ahead.length > 1 && <Button label="Spread over the rest of the day" onPress={() => onPick('spread')} />}
+          {ahead.length > 0 && <Button label={`Add it to ${ahead[0].toLowerCase()}`} onPress={() => onPick('next')} />}
+          <Button label={bankLabel} onPress={() => onPick('bank')} />
+          <Button label="Cancel" onPress={onClose} />
+        </Pressable>
+      </Pressable>
+    </Modal>
+  );
+}
+
+const linkStyle = (st: unknown) => ({ color: hov(st as never) ? C.ink : C.dim, fontSize: 14, fontWeight: '600' as const, textDecorationLine: 'underline' as const });
+
+/** "Earned +277 · eat anytime · Change", or "+277 workout added to dinner · Change". */
+function WorkoutLine({ c, todayK }: { c: MealClockResult; todayK: string }) {
+  const { setPrefs } = useStore();
+  const [open, setOpen] = useState(false);
+  const ahead = c.meals.filter((x) => !x.closed && !x.pending).map((x) => x.label);
+  const pick = (how: How) => { setPrefs({ workoutUse: { day: todayK, how } }); setOpen(false); };
+  const shown = c.workout > 0 || c.bonus > 0;
+  if (!shown) return null;
+  const change = c.moved > 0 && ahead.length > 0;
+  return (
+    <View style={[s.row, { gap: 6, justifyContent: 'center', flexWrap: 'wrap' }]}>
+      {c.workout > 0 ? (
+        <Text style={{ color: C.glow, fontWeight: '700', fontSize: 15 }}>
+          Workout +{fmt(c.workout)} <Text style={{ color: C.dim, fontWeight: '400' }}>· {c.workoutHow === 'next' ? `added to ${c.next?.label.toLowerCase() ?? 'next meal'}` : 'spread over your meals'}{change ? ' ·' : ''}</Text>
+        </Text>
+      ) : (
+        <Text style={{ color: C.glow, fontWeight: '700', fontSize: 15 }}>
+          Earned +{fmt(c.bonus)} <Text style={{ color: C.dim, fontWeight: '400' }}>· eat anytime{change ? ' ·' : ''}</Text>
+        </Text>
+      )}
+      {change && (
+        <Pressable onPress={() => setOpen(true)} accessibilityRole="button" accessibilityLabel="Change where workout calories go" hitSlop={8}>
+          {(st) => <Text style={linkStyle(st)}>Change</Text>}
+        </Pressable>
+      )}
+      {c.workout > 0 && c.bonus > 0 && <Text style={{ color: C.glow, fontWeight: '700', fontSize: 15 }}>Earned +{fmt(c.bonus)} <Text style={{ color: C.dim, fontWeight: '400' }}>· eat anytime</Text></Text>}
+      <WhereTo
+        visible={open} title="Your workout calories" question={`Where should +${fmt(c.moved)} kcal go?`}
+        ahead={ahead} bankLabel="Keep it to eat anytime" onPick={pick} onClose={() => setOpen(false)}
+      />
+    </View>
+  );
+}
+
+/** "Lunch not logged · Skip" for meals you haven't settled, "Lunch skipped · Undo" for ones you skipped. */
+function SkipLines({ c, todayK }: { c: MealClockResult; todayK: string }) {
+  const { rawProfile, setPrefs } = useStore();
+  const [ask, setAsk] = useState<string | null>(null);
+  const items = rawProfile?.skipped?.day === todayK ? rawProfile.skipped.items : [];
+  const save = (next: typeof items) => setPrefs({ skipped: { day: todayK, items: next } });
+  const unsettled = [...c.pending, ...(c.next && c.due && !c.next.logged ? [c.next] : [])];
+  const m = ask ? c.meals.find((x) => x.key === ask) : null;
+  const i = m ? c.meals.indexOf(m) : -1;
+  const after = m ? c.meals.slice(i + 1).filter((x) => !x.closed && !x.pending) : [];
+  const pick = (how: How) => { if (m) save([...items.filter((x) => x.key !== m.key), { key: m.key, how }]); setAsk(null); };
+  const link = (label: string, onPress: () => void, a11y: string) => (
+    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={a11y} hitSlop={8}>
+      {(st) => <Text style={{ color: hov(st) ? C.ink : C.dim, fontSize: 14, fontWeight: '600', textDecorationLine: 'underline' }}>{label}</Text>}
+    </Pressable>
+  );
+  if (!unsettled.length && !c.skipped.length) return null;
+  return (
+    <View style={{ gap: 4, alignItems: 'center', marginTop: 2 }}>
+      {unsettled.map((x) => (
+        <View key={x.key} style={[s.row, { gap: 6 }]}>
+          <Text style={[s.dim, { fontSize: 14 }]}>{x.label} {x.pending ? 'not logged' : 'not logged yet'} ·</Text>
+          {link('Skip', () => setAsk(x.key), `Skip ${x.label}`)}
+        </View>
+      ))}
+      {c.skipped.map((x) => (
+        <View key={x.key} style={[s.row, { gap: 6 }]}>
+          <Text style={[s.dim, { fontSize: 14 }]}>{x.label} skipped ·</Text>
+          {link('Undo', () => save(items.filter((y) => y.key !== x.key)), `Undo skipping ${x.label}`)}
+        </View>
+      ))}
+      <WhereTo
+        visible={!!m} title={`Skip ${m?.label.toLowerCase()}?`} question={`Where should its ${fmt(m?.planned ?? 0)} kcal go?`}
+        ahead={after.map((x) => x.label)} bankLabel="Save it to eat anytime" onPick={pick} onClose={() => setAsk(null)}
+      />
+    </View>
   );
 }
 

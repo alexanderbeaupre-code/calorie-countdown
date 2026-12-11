@@ -50,7 +50,8 @@ const withBurn = (p: Profile, burn: BurnModel | null, k: string): Profile => (bu
 
 /** The day's log as meal cards, each with its own + Add. */
 function DayLogCards({ day }: { day: string }) {
-  const { days, meals, rawProfile, recipes, saveMealRecipe, removeRecipe } = useStore();
+  const { days, meals, rawProfile, recipes, saveMealRecipe, removeRecipe, setPrefs } = useStore();
+  const skips = rawProfile?.skipped?.day === day ? rawProfile.skipped.items : [];
   const [open, setOpen] = useState<string | null>(null);
   const [saved, setSaved] = useState<{ key: string; msg: string } | null>(null);
   // a recipe holding exactly this meal's foods, so the star shows filled and a second tap undoes it
@@ -61,7 +62,7 @@ function DayLogCards({ day }: { day: string }) {
   // the meal plan's meals in time order (set in Settings, Your meals), plus any other meal with food that day
   const ids = mealPills(mealPlanOf(rawProfile, meals, day), mealTotals(days[day])).map((m) => m.key);
   for (const e of items) if (e.kind === 'food' && !ids.includes(mealOf(e)) && mealOf(e) !== WILD) ids.push(mealOf(e));
-  // categories shown only when picked from + Add category (skipped meals, Went wild) or when they hold food
+  // meals shown only when picked from + Add meal (skipped meals, Went wild) or when they hold food
   const [extra, setExtra] = useState<{ day: string; keys: string[] }>({ day, keys: [] });
   const [picking, setPicking] = useState(false);
   const extraKeys = extra.day === day ? extra.keys : [];
@@ -80,7 +81,7 @@ function DayLogCards({ day }: { day: string }) {
     <View style={{ marginBottom: 10 }}>
       <Pressable onPress={() => setPicking(!picking)} accessibilityRole="button" accessibilityState={{ expanded: picking }}
         style={(st) => ({ borderWidth: 1, borderStyle: 'dashed', borderColor: picking || hov(st) ? C.coral : C.line, borderRadius: 14, minHeight: 44, alignItems: 'center', justifyContent: 'center' })}>
-        <Text style={{ color: picking ? C.coral : C.dim, fontSize: 15, fontWeight: '600' }}>{picking ? 'Done' : '+ Add category'}</Text>
+        <Text style={{ color: picking ? C.coral : C.dim, fontSize: 15, fontWeight: '600' }}>{picking ? 'Done' : '+ Add meal'}</Text>
       </Pressable>
       {picking && (
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 8 }}>
@@ -111,6 +112,14 @@ function DayLogCards({ day }: { day: string }) {
                 <Text style={{ fontFamily: F.digits, fontSize: 17, color: C.ink }}>{g.title}</Text>
                 <View style={[s.row, { gap: 10 }]}>
                   {g.items.length > 0 && <Text style={{ fontFamily: F.digits, fontSize: 16, color: g.color }}>{g.sign}{fmt(total)}</Text>}
+                  {g.items.length === 0 && skips.some((x) => x.key === g.key) && (
+                    <View style={[s.row, { gap: 6 }]}>
+                      <Text style={[s.dim, { fontSize: 14 }]}>Skipped ·</Text>
+                      <Pressable onPress={() => setPrefs({ skipped: { day, items: skips.filter((x) => x.key !== g.key) } })} accessibilityRole="button" accessibilityLabel={`Undo skipping ${g.title}`} hitSlop={8}>
+                        {(st) => <Text style={{ color: hov(st) ? C.ink : C.dim, fontSize: 14, fontWeight: '600', textDecorationLine: 'underline' }}>Undo</Text>}
+                      </Pressable>
+                    </View>
+                  )}
                   {g.key !== 'exercise' && g.key !== WILD && g.items.length > 0 && (() => {
                     const r = recipeFor(g.items);
                     return <StarButton on={!!r} icon={<SoupIcon on={!!r} />} label={r ? `Remove ${g.title} recipe` : `Save ${g.title} as a recipe`}
