@@ -520,6 +520,21 @@ function MealsSection() {
 }
 
 /** Meal-ready notifications for this device. */
+/** Turn the Went wild button (Calendar and Report days) on or off. */
+function WildSection() {
+  const { rawProfile, setPrefs } = useStore();
+  const on = rawProfile?.wentWild !== false;
+  return (
+    <View style={[s.card, { gap: 8 }]}>
+      <View style={[s.row, { justifyContent: 'space-between', gap: 12 }]}>
+        <Text style={[s.dim, { flex: 1 }]}>For a day you couldn’t track: describe what you ate and drank, and AI estimates it for you to check and log.</Text>
+        <Segmented value={on ? 'on' : 'off'} onChange={(v) => setPrefs({ wentWild: v === 'on' })}
+          options={[{ value: 'off', label: 'Off' }, { value: 'on', label: 'On' }]} />
+      </View>
+    </View>
+  );
+}
+
 function NotifySection() {
   const n = useNotifySetting();
   if (!notifySupported()) {
@@ -601,6 +616,8 @@ export default function SettingsScreen() {
               <BurnSection />
               <Text style={s.h2}>Your meals</Text>
               <MealsSection />
+              <Text style={s.h2}>Went wild</Text>
+              <WildSection />
             </>
           ) : (
             <>

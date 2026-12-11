@@ -11,6 +11,9 @@ import { bioDef, formatReading } from '@/core/biometrics';
 import { formatNote, noteDef } from '@/core/notes';
 import { useStore } from '@/data/store';
 import { Button, Segmented } from '@/ui/Button';
+import { Notice } from '@/ui/Notice';
+import { WentWild } from '@/ui/WentWild';
+import { WILD, WILD_LABEL } from '@/core/wild';
 import { C, F, fmt, s, signed, useThemeMode } from '@/ui/theme';
 
 function finalValue(p: Profile, days: Days, k: string, todayK: string, now: Date) {
@@ -37,7 +40,9 @@ function tone(v: number | null, target: number) {
 
 export default function CalendarScreen() {
   useThemeMode(); // re-render on light/dark switch
-  const { profile, days, burn, meals, setDayStatus } = useStore();
+  const { profile, rawProfile, days, burn, meals, setDayStatus } = useStore();
+  const [wild, setWild] = useState(false);
+  const [wildMsg, setWildMsg] = useState('');
   const now = new Date();
   const todayK = todayKey(profile, now);
   const [month, setMonth] = useState(() => new Date(now.getFullYear(), now.getMonth(), 1));
@@ -81,7 +86,7 @@ export default function CalendarScreen() {
     ],
     [isToday ? 'Burn' : 'Burn that day', fmt(dailyBurn(pSel))],
     ...(hasFood(d)
-      ? (allMeals(meals).map((m) => [m.label, mealTotals(d)[m.value] ?? 0]).filter(([, v]) => (v as number) > 0).map(([l, v]) => [l as string, fmt(v as number)]) as [string, string][])
+      ? ([...allMeals(meals), { value: WILD, label: WILD_LABEL }].map((m) => [m.label, mealTotals(d)[m.value] ?? 0]).filter(([, v]) => (v as number) > 0).map(([l, v]) => [l as string, fmt(v as number)]) as [string, string][])
       : []),
     ['Eaten', hasFood(d) ? fmt(eaten(d)) : 'not logged'],
     ['Exercise', fmt(exercised(d))],
@@ -184,6 +189,13 @@ export default function CalendarScreen() {
               {!!note && <Text style={[s.dim, { marginTop: 8 }]}>{note}</Text>}
               {dayChoice}
             </>
+          )}
+          {sel <= todayK && rawProfile?.wentWild !== false && (
+            <View style={{ marginTop: 10 }}>
+              <Button label={wild ? 'Close' : 'Went wild'} tone="food" onPress={() => setWild(!wild)} accessibilityLabel={wild ? 'Close Went wild' : 'Went wild: estimate a day you couldn’t track'} />
+              {wild && <WentWild key={sel} day={sel} onDone={(m) => { setWild(false); setWildMsg(m); }} />}
+              <Notice text={wildMsg} color={C.coral} onClear={() => setWildMsg('')} />
+            </View>
           )}
         </View>
 
