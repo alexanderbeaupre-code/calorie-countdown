@@ -17,6 +17,8 @@ export function Biometrics({ day, today, compact }: { day: string; today: DayLog
   const { rawProfile, setPrefs, setWeight, addReading } = useStore();
   const [adding, setAdding] = useState(false);
   const [kind, setKind] = useState<BioDef['kind']>('weight');
+  // nothing is picked until you tap a pill or a search result, like Move
+  const [open, setOpen] = useState(false);
   const [q, setQ] = useState('');
   const [v, setV] = useState('');
   const [v2, setV2] = useState('');
@@ -42,7 +44,7 @@ export function Biometrics({ day, today, compact }: { day: string; today: DayLog
   };
 
   const readings = [...(today?.bio ?? [])].sort((a, b) => b.at - a.at);
-  const choose = (k: BioDef['kind']) => { setKind(k); setNote(''); setV(''); setV2(''); setQ(''); };
+  const choose = (k: BioDef['kind']) => { setKind(k); setOpen(true); setNote(''); setV(''); setV2(''); setQ(''); };
   const results = q.trim() ? searchBiometrics(q.trim()) : [];
   // favorite pills: weight, body fat and sleep, plus any you add
   const keys = pillList(rawProfile?.pills?.bio, DEFAULT_BIO_PILLS, rawProfile?.bioPills ?? [], (k) => BIOMETRICS.some((b) => b.kind === k));
@@ -62,7 +64,7 @@ export function Biometrics({ day, today, compact }: { day: string; today: DayLog
           <Text style={s.dim}>weight, body fat and more</Text>
         </View>
       )}
-      <PillTabs pills={pills} value={kind} onChange={(k) => { choose(k as BioDef['kind']); setAdding(false); }} color={C.blue} soft={C.blueSoft}
+      <PillTabs pills={pills} value={open ? kind : null} onChange={(k) => { if (open && k === kind) setOpen(false); else choose(k as BioDef['kind']); setAdding(false); }} color={C.blue} soft={C.blueSoft}
         onAdd={others.length ? () => setAdding(!adding) : undefined} adding={adding}
         removable={keys} onRemove={(k) => setPills(keys.filter((x) => x !== k))} onReorder={setPills} />
       {adding && (
@@ -86,6 +88,7 @@ export function Biometrics({ day, today, compact }: { day: string; today: DayLog
           <Text style={s.dim}>{b.unit}</Text>
         </Pressable>
       ))}
+      {open && <>
       <Text style={[s.dim, { marginTop: 10, marginBottom: 4, color: C.blue, fontWeight: '600' }]}>{def.label}</Text>
       <View style={s.row}>
         <TextInput value={v} onChangeText={setV} keyboardType="decimal-pad" onSubmitEditing={save} placeholderTextColor={C.dim}
@@ -96,6 +99,7 @@ export function Biometrics({ day, today, compact }: { day: string; today: DayLog
         <Text style={[s.dim, { minWidth: 36 }]}>{def.unit}</Text>
         <Button label="Save" onPress={save} style={{ borderColor: C.blue }} textStyle={{ color: C.blue }} />
       </View>
+      </>}
       {!!note && <Text style={[s.dim, { marginTop: 6 }]}>{note}</Text>}
 
       {!compact && <BioRows day={day} log={today} />}

@@ -20,7 +20,7 @@ import { FoodSearch } from '@/ui/FoodSearch';
 import { DragZone, dropEntry } from '@/ui/DragSort';
 import { LogList } from '@/ui/LogList';
 import { useScrollLock } from '@/ui/scrollLock';
-import { notifySupported, useNotifySetting, useReadyNotice } from '@/ui/notify';
+import { useReadyNotice } from '@/ui/notify';
 import { MealTabs } from '@/ui/MealTabs';
 import { C, F, fmt, hov, s, useThemeMode } from '@/ui/theme';
 
@@ -298,7 +298,6 @@ function MealView({ profile, days, todayK, now }: { profile: Profile; days: Days
       {isReady && now.getTime() < e.next.t - 5 * 60_000 && (
         <Button label={`Wait until ${planned}`} onPress={() => setPrefs({ waitMeal: { day: todayK, key: e.next!.key } })} style={{ alignSelf: 'center', marginTop: 14 }} />
       )}
-      <NotifyToggle />
       {e.waiting && (
         <Pressable onPress={() => setPrefs({ waitMeal: null })} accessibilityRole="button" style={{ alignSelf: 'center', minHeight: 36, justifyContent: 'center', marginTop: 8 }}>
           <Text style={[s.dim, { color: C.teal }]}>Eat now instead</Text>
@@ -306,20 +305,6 @@ function MealView({ profile, days, todayK, now }: { profile: Profile; days: Days
       )}
       <CloseMeal meals={e.meals} profile={profile} day={days[todayK]} todayK={todayK} now={now} />
     </>
-  );
-}
-
-/** Turn meal-ready notifications on for this browser. */
-function NotifyToggle() {
-  const n = useNotifySetting();
-  if (!notifySupported()) return null;
-  return (
-    <Pressable onPress={n.on ? n.disable : n.enable} disabled={n.denied} accessibilityRole="switch" accessibilityState={{ checked: n.on }}
-      style={{ alignSelf: 'center', minHeight: 32, justifyContent: 'center', marginTop: 6 }}>
-      <Text style={[s.dim, { fontSize: 13 }]}>
-        {n.denied ? 'Notifications are blocked in your browser settings.' : n.on ? '🔔 Notifying you when a meal is ready (while the app is open) · Turn off' : '🔔 Notify me when a meal is ready'}
-      </Text>
-    </Pressable>
   );
 }
 

@@ -17,6 +17,8 @@ export function Notes({ day, log, compact }: { day: string; log: DayLog | undefi
   const { rawProfile, setPrefs, addNote } = useStore();
   const [adding, setAdding] = useState(false);
   const [kind, setKind] = useState('note');
+  // nothing is picked until you tap a pill, like Move
+  const [open, setOpen] = useState(false);
   const [rating, setRating] = useState<number | null>(null);
   const [text, setText] = useState('');
   const [name, setName] = useState('');
@@ -32,7 +34,7 @@ export function Notes({ day, log, compact }: { day: string; log: DayLog | undefi
     return n.rating ? `${n.rating}/5` : clock(n.at);
   };
   const pills = keys.map((k) => ({ key: k, label: noteDef(k).label, sub: latest(k) }));
-  const choose = (k: string) => { setKind(k); setRating(null); setText(''); setMsg(''); setAdding(false); };
+  const choose = (k: string) => { setKind(k); setOpen(true); setRating(null); setText(''); setMsg(''); setAdding(false); };
   const addPill = (raw: string) => {
     const k = cleanNoteKind(raw);
     if (!k) return;
@@ -61,7 +63,7 @@ export function Notes({ day, log, compact }: { day: string; log: DayLog | undefi
           <Text style={s.dim}>how you feel, and anything else</Text>
         </View>
       )}
-      <PillTabs pills={pills} value={kind} onChange={choose} color={C.yellow} soft={C.yellowSoft} onAdd={() => setAdding(!adding)} adding={adding}
+      <PillTabs pills={pills} value={open ? kind : null} onChange={(k) => (open && k === kind ? (setOpen(false), setAdding(false)) : choose(k))} color={C.yellow} soft={C.yellowSoft} onAdd={() => setAdding(!adding)} adding={adding}
         removable={keys} onRemove={(k) => setPills(keys.filter((x) => x !== k))} onReorder={setPills} />
       {adding && (
         <View style={{ backgroundColor: C.field, borderRadius: 12, padding: 10, marginTop: 8, gap: 8 }}>
@@ -84,6 +86,7 @@ export function Notes({ day, log, compact }: { day: string; log: DayLog | undefi
         </View>
       )}
 
+      {open && <>
       <Text style={[s.dim, { marginTop: 10, marginBottom: 6, color: C.yellow, fontWeight: '600' }]}>
         {def.label}{def.rating && rating ? ` · ${ratingWord(kind, rating)}` : ''}
       </Text>
@@ -113,6 +116,7 @@ export function Notes({ day, log, compact }: { day: string; log: DayLog | undefi
           onSubmitEditing={def.rating ? save : undefined} />
         <Button label="Save" onPress={save} style={{ borderColor: C.yellow }} textStyle={{ color: C.yellow }} />
       </View>
+      </>}
       {!!msg && <Text style={[s.dim, { marginTop: 6 }]}>{msg}</Text>}
 
       {!compact && <NoteRows day={day} log={log} />}
