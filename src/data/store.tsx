@@ -122,10 +122,10 @@ async function pull(userId: string): Promise<Saved | null> {
     sb.from('profiles').select('*').eq('user_id', userId).maybeSingle(),
     // The API returns at most 1,000 rows per request, so page through everything
     fetchAll((from, to) => sb.from('entries').select('id,day,kind,kcal,label,logged_at,meal,nutrients,source,time_set').eq('user_id', userId).order('id').range(from, to)),
-    fetchAll((from, to) => sb.from('weigh_ins').select('day,weight_lb,weighed_at').eq('user_id', userId).order('day').range(from, to)),
+    fetchAll((from, to) => sb.from('weigh_ins').select('day,weight_lb,weighed_at,time_set').eq('user_id', userId).order('day').range(from, to)),
     fetchAll((from, to) => sb.from('day_status').select('day,status').eq('user_id', userId).order('day').range(from, to)),
-    fetchAll((from, to) => sb.from('biometrics').select('id,day,kind,value,value2,measured_at,source').eq('user_id', userId).order('id').range(from, to)),
-    fetchAll((from, to) => sb.from('notes').select('id,day,kind,rating,text,noted_at').eq('user_id', userId).order('id').range(from, to)),
+    fetchAll((from, to) => sb.from('biometrics').select('id,day,kind,value,value2,measured_at,source,time_set').eq('user_id', userId).order('id').range(from, to)),
+    fetchAll((from, to) => sb.from('notes').select('id,day,kind,rating,text,noted_at,time_set').eq('user_id', userId).order('id').range(from, to)),
   ]);
   if (p.error || e.error || w.error || st.error || bio.error || nt.error) throw p.error ?? e.error ?? w.error ?? st.error ?? bio.error ?? nt.error;
   if (!p.data) return null;
@@ -137,14 +137,15 @@ async function pull(userId: string): Promise<Saved | null> {
   for (const r of w.data ?? []) {
     day(r.day).weightLb = Number(r.weight_lb);
     if (r.weighed_at) day(r.day).weighedAt = new Date(r.weighed_at).getTime();
+    if (r.time_set) day(r.day).weighTimeSet = true;
   }
   for (const r of st.data ?? []) if (r.status === 'fast' || r.status === 'skip') day(r.day).status = r.status;
   for (const r of bio.data ?? []) {
     const d = day(r.day);
-    (d.bio ??= []).push({ id: r.id, kind: r.kind, value: Number(r.value), value2: r.value2 == null ? null : Number(r.value2), at: new Date(r.measured_at).getTime(), source: r.source });
+    (d.bio ??= []).push({ id: r.id, kind: r.kind, value: Number(r.value), value2: r.value2 == null ? null : Number(r.value2), at: new Date(r.measured_at).getTime(), source: r.source, ...(r.time_set ? { timeSet: true } : {}) });
   }
   for (const r of nt.data ?? []) {
-    (day(r.day).notes ??= []).push({ id: r.id, kind: r.kind, rating: r.rating ?? null, text: r.text ?? '', at: new Date(r.noted_at).getTime() });
+    (day(r.day).notes ??= []).push({ id: r.id, kind: r.kind, rating: r.rating ?? null, text: r.text ?? '', at: new Date(r.noted_at).getTime(), ...(r.time_set ? { timeSet: true } : {}) });
   }
   const row = p.data as ProfileRow;
   return {
@@ -163,15 +164,15 @@ const entryRow = (userId: string, day: string, e: Entry) => ({
 });
 
 const bioRow = (userId: string, day: string, r: Reading) => ({
-  id: r.id, user_id: userId, day, kind: r.kind, value: r.value, value2: r.value2 ?? null, measured_at: new Date(r.at).toISOString(), source: r.source ?? 'manual',
+  id: r.id, user_id: userId, day, kind: r.kind, value: r.value, value2: r.value2 ?? null, measured_at: new Date(r.at).toISOString(), source: r.source ?? 'manual', time_set: !!r.timeSet,
 });
 
-const weighRow = (userId: string, day: string, d: { weightLb?: number; weighedAt?: number | null }) => ({
-  user_id: userId, day, weight_lb: d.weightLb!, ...(d.weighedAt ? { weighed_at: new Date(d.weighedAt).toISOString() } : {}),
+const weighRow = (userId: string, day: string, d: { weightLb?: number; weighedAt?: number | null; weighTimeSet?: boolean }) => ({
+  user_id: userId, day, weight_lb: d.weightLb!, ...(d.weighedAt ? { weighed_at: new Date(d.weighedAt).toISOString() } : {}), time_set: !!d.weighTimeSet,
 });
 
 const noteRow = (userId: string, day: string, n: Note) => ({
-  id: n.id, user_id: userId, day, kind: n.kind, rating: n.rating ?? null, text: n.text, noted_at: new Date(n.at).toISOString(),
+  id: n.id, user_id: userId, day, kind: n.kind, rating: n.rating ?? null, text: n.text, noted_at: new Date(n.at).toISOString(), time_set: !!n.timeSet,
 });
 
 /** Send unsent changes. Returns what's still pending (empty when everything went through). */
@@ -258,6 +259,8 @@ type Store = Omit<Saved, 'profile'> & {
   logFavorite: (f: Favorite, meal: Meal, day?: string) => void;
   addToRecipe: (e: Entry, recipe: { id?: string; name?: string }) => void;
   removeRecipe: (id: string) => void;
+  /** Save a whole meal's foods as one recipe; returns its id. */
+  saveMealRecipe: (name: string, entries: Entry[]) => string | null;
   logRecipe: (r: Recipe, meal: Meal, day?: string) => void;
   addMeal: (label: string) => Meal | null;
   removeMeal: (id: Meal) => void;
@@ -279,6 +282,10 @@ type Store = Omit<Saved, 'profile'> & {
   /** Weigh-in for today, or another day (Report). */
   setWeight: (lb: number, day?: string) => void;
   removeWeight: (day: string) => void;
+  /** Change a day's weigh-in: weight and/or time (a changed time is marked as set by hand). */
+  editWeight: (day: string, patch: { lb?: number; at?: number }) => void;
+  editReading: (day: string, id: string, patch: { value?: number; value2?: number | null; at?: number }) => void;
+  editNote: (day: string, id: string, patch: { rating?: number | null; text?: string; at?: number }) => void;
   /** Log a biometric reading for today, or another day (Report). Body fat also updates the formula's body fat. */
   addReading: (kind: BioKind, value: number, value2?: number, day?: string) => void;
   removeReading: (day: string, id: string) => void;
@@ -499,6 +506,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             : cur;
         setLists({ recipes });
       },
+      saveMealRecipe: (name, entries) => {
+        const items = entries.filter((e) => e.kind === 'food').map((e) => ({ label: e.label || 'Food', kcal: e.kcal, nutrients: e.nutrients }));
+        const n = name.trim().slice(0, 60);
+        if (!items.length || !n) return null;
+        const id = uid();
+        setLists({ recipes: [...stateRef.current.recipes, { id, name: n, items }] });
+        return id;
+      },
       addMeal: (label) => {
         const name = label.trim().slice(0, 24);
         if (!name) return null;
@@ -679,11 +694,44 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         remote((id) => supabase!.from('weigh_ins').upsert(weighRow(id, k, { weightLb: w, weighedAt: at })), () => settle({ weights: [k] }));
         if (isToday) remote((id) => supabase!.from('profiles').update({ weight_lb: w }).eq('user_id', id));
       },
+      editWeight: (k, patch) => {
+        const d0 = stateRef.current.days[k];
+        if (!d0 || d0.weightLb == null) return;
+        const lb = patch.lb != null && patch.lb > 50 && patch.lb < 1000 ? Math.round(patch.lb * 10) / 10 : d0.weightLb;
+        const next = { ...d0, weightLb: lb, ...(patch.at != null && patch.at !== d0.weighedAt ? { weighedAt: patch.at, weighTimeSet: true } : {}) };
+        const isToday = k === today();
+        setState((s) => ({ ...s, profile: s.profile && isToday ? { ...s.profile, weightLb: lb } : s.profile, days: { ...s.days, [k]: next } }));
+        mark({ weights: [k] });
+        remote((id) => supabase!.from('weigh_ins').upsert(weighRow(id, k, next)), () => settle({ weights: [k] }));
+        if (isToday && lb !== d0.weightLb) remote((id) => supabase!.from('profiles').update({ weight_lb: lb }).eq('user_id', id));
+      },
+      editReading: (k, rid, patch) => {
+        const r0 = stateRef.current.days[k]?.bio?.find((r) => r.id === rid);
+        if (!r0) return;
+        const r: Reading = { ...r0, ...(patch.value != null ? { value: patch.value } : {}), ...('value2' in patch ? { value2: patch.value2 ?? null } : {}),
+          ...(patch.at != null && patch.at !== r0.at ? { at: patch.at, timeSet: true } : {}) };
+        setState((s) => {
+          const d = s.days[k];
+          return d?.bio ? { ...s, days: { ...s.days, [k]: { ...d, bio: d.bio.map((x) => (x.id === rid ? r : x)) } } } : s;
+        });
+        remote((id) => supabase!.from('biometrics').upsert(bioRow(id, k, r)));
+      },
+      editNote: (k, nid, patch) => {
+        const n0 = stateRef.current.days[k]?.notes?.find((n) => n.id === nid);
+        if (!n0) return;
+        const n: Note = { ...n0, ...('rating' in patch ? { rating: patch.rating ?? null } : {}), ...(patch.text != null ? { text: patch.text.trim().slice(0, 2000) } : {}),
+          ...(patch.at != null && patch.at !== n0.at ? { at: patch.at, timeSet: true } : {}) };
+        setState((s) => {
+          const d = s.days[k];
+          return d?.notes ? { ...s, days: { ...s.days, [k]: { ...d, notes: d.notes.map((x) => (x.id === nid ? n : x)) } } } : s;
+        });
+        remote((id) => supabase!.from('notes').upsert(noteRow(id, k, n)));
+      },
       removeWeight: (k) => {
         setState((s) => {
           const d = s.days[k];
           if (!d || d.weightLb == null) return s;
-          const { weightLb: _w, weighedAt: _a, ...rest } = d;
+          const { weightLb: _w, weighedAt: _a, weighTimeSet: _t, ...rest } = d;
           return { ...s, days: { ...s.days, [k]: rest } };
         });
         remote((id) => supabase!.from('weigh_ins').delete().eq('user_id', id).eq('day', k));

@@ -2,7 +2,7 @@
  * Notes: a plain text note, or a quick 1–5 rating (Hunger, Energy, Mood, or a kind the person adds,
  * like Cravings or Stress) with an optional short note. Kept per day, like biometric readings.
  */
-export type Note = { id: string; kind: string; rating?: number | null; text: string; at: number };
+export type Note = { id: string; kind: string; rating?: number | null; text: string; at: number; timeSet?: boolean };
 
 export type NoteDef = { kind: string; label: string; rating: boolean; low: string; high: string; words?: string[] };
 
