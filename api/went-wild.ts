@@ -1,6 +1,6 @@
 /**
  * POST /api/went-wild — turn "what happened" into an itemized calorie estimate with Claude.
- * Body: { text: string }. Header: Authorization: Bearer <Supabase access token> (signed-in users only).
+ * Body: { text: string, days?: string[] } (days: 2–7 day names like "Wed, Dec 3" for a multi-day estimate). Header: Authorization: Bearer <Supabase access token> (signed-in users only).
  * Needs ANTHROPIC_API_KEY in the Vercel project's environment variables. WILD_MODEL overrides the model.
  */
 import Anthropic from '@anthropic-ai/sdk';
@@ -50,6 +50,28 @@ const SCHEMA = {
   additionalProperties: false,
 };
 
+const MULTI = `
+This time the user describes SEVERAL untracked days, listed below with their index. Give every line a "day" index from that list.
+- Put each item on the day it happened. Things that repeat ("drinks every afternoon") become one line per day.
+- For days or meals the text implies but doesn't detail (e.g. an all-inclusive trip, "ate out every night"), add a typical line for that meal so no day is left empty without reason. Keep labels clear, like "Resort breakfast buffet".
+- low and high cover all the days together.`;
+
+const MULTI_SCHEMA = {
+  ...SCHEMA,
+  properties: {
+    ...SCHEMA.properties,
+    items: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: { label: { type: 'string' }, kcal: { type: 'integer' }, day: { type: 'integer' } },
+        required: ['label', 'kcal', 'day'],
+        additionalProperties: false,
+      },
+    },
+  },
+};
+
 const json = (status: number, body: unknown) => Response.json(body, { status });
 
 export async function POST(request: Request): Promise<Response> {
@@ -62,14 +84,18 @@ export async function POST(request: Request): Promise<Response> {
   if (!allowed(data.user.id)) return json(429, { error: 'That’s a lot of estimates. Try again in a bit.' });
 
   let text = '';
+  let days: string[] = [];
   try {
-    const body = (await request.json()) as { text?: unknown };
+    const body = (await request.json()) as { text?: unknown; days?: unknown };
     text = typeof body.text === 'string' ? body.text.trim() : '';
+    if (Array.isArray(body.days)) days = body.days.filter((d): d is string => typeof d === 'string').map((d) => d.slice(0, 40));
   } catch {
     return json(400, { error: 'Bad request.' });
   }
   if (!text) return json(400, { error: 'Describe what you ate and drank first.' });
   if (text.length > MAX_TEXT) return json(400, { error: `Keep it under ${MAX_TEXT} characters.` });
+  if (days.length > 7) return json(400, { error: 'Went wild covers up to 7 days at a time.' });
+  const multi = days.length > 1;
 
   const client = new Anthropic();
   try {
@@ -78,8 +104,8 @@ export async function POST(request: Request): Promise<Response> {
       max_tokens: 16000,
       betas: ['server-side-fallback-2026-07-01'],
       fallbacks: 'default',
-      system: SYSTEM,
-      output_config: { effort: 'medium', format: { type: 'json_schema', schema: SCHEMA } },
+      system: multi ? `${SYSTEM}\n${MULTI}\n${days.map((d, i) => `${i}: ${d}`).join('\n')}` : SYSTEM,
+      output_config: { effort: 'medium', format: { type: 'json_schema', schema: multi ? MULTI_SCHEMA : SCHEMA } },
       messages: [{ role: 'user', content: text }],
     });
     if (response.stop_reason === 'refusal') return json(422, { error: 'Couldn’t estimate that one. Try describing just the food and drinks.' });

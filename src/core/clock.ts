@@ -47,6 +47,8 @@ export type Profile = {
   waitMeal?: { day: string; key: string } | null;
   /** Show the Went wild button on Calendar and Report days (default on). */
   wentWild?: boolean;
+  /** Last day already answered in the "nothing logged" popup. */
+  missedAsked?: string | null;
   /** Quick-pick pills added to Move and Biometrics (the defaults always show). */
   movePills?: string[];
   bioPills?: string[];

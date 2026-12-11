@@ -1,3 +1,4 @@
+import { CountChips } from '@/ui/CountChips';
 import { fastBrokenOn, fastLabel } from '@/core/fasting';
 import { useMemo, useState } from 'react';
 import { router } from 'expo-router';
@@ -159,20 +160,8 @@ export default function CalendarScreen() {
   const dayChoice = sel <= todayK ? (
     <View style={{ marginTop: 12, gap: 6 }}>
       <Text style={s.dim}>Count it as</Text>
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-        {choices.map((c) => {
-          const on = c.v === current;
-          return (
-            <Pressable key={c.v} disabled={c.v === 'logged' || (on && c.v !== 'wild')} onPress={() => { if (c.v !== 'logged') setPending(c.v); }}
-              accessibilityRole="radio" accessibilityState={{ selected: on }}
-              style={(st) => ({ paddingHorizontal: 12, minHeight: 38, justifyContent: 'center', borderRadius: 10, borderWidth: 1,
-                borderColor: on ? C.ink : hov(st) ? (c.v === 'fast' ? C.glow : c.v === 'wild' ? C.coral : C.dim) : C.line,
-                backgroundColor: on ? C.line : 'transparent' })}>
-              <Text style={{ color: C.ink, fontSize: 14, fontWeight: '600' }}>{c.label}</Text>
-            </Pressable>
-          );
-        })}
-      </View>
+      <CountChips choices={choices.map((c) => c.v)} current={current} disabled={current === 'wild' ? [] : ['logged', current]}
+        onPick={(c) => { if (c !== 'logged') setPending(c); }} />
       {wild && <WentWild key={sel} day={sel} onDone={(m) => { setWild(false); setWildMsg(m); }} />}
       {wild && <Button label="Cancel" onPress={() => setWild(false)} />}
       <Notice text={wildMsg} color={C.ink} onClear={() => setWildMsg('')} />
