@@ -8,6 +8,7 @@ import {
 } from '@/core/clock';
 import { activePlan, planTargets } from '@/core/plan';
 import { bioDef, formatReading } from '@/core/biometrics';
+import { formatNote, noteDef } from '@/core/notes';
 import { useStore } from '@/data/store';
 import { Button, Segmented } from '@/ui/Button';
 import { C, F, fmt, s, signed, useThemeMode } from '@/ui/theme';
@@ -94,6 +95,7 @@ export default function CalendarScreen() {
   if (lv != null) rows.push([isToday ? 'So far today' : 'As logged', describe(lv)]);
   if (d?.weightLb) rows.push(['Weigh-in', `${d.weightLb} lb`]);
   for (const r of [...(d?.bio ?? [])].sort((x, y) => x.at - y.at)) rows.push([bioDef(r.kind).label, formatReading(r)]);
+  for (const n of [...(d?.notes ?? [])].sort((x, y) => x.at - y.at)) rows.push([noteDef(n.kind).label, formatNote(n)]);
   if (burn?.unlocked && trend[sel] != null) rows.push(['Trend weight', `${trend[sel].toFixed(1)} lb`]);
   let note = '';
   if (!isToday && sel < todayK && !hasFood(d))
@@ -166,17 +168,17 @@ export default function CalendarScreen() {
           <Text style={{ fontFamily: F.digits, color: C.ink, fontSize: 18 }}>{parseKey(sel).toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' })}</Text>
           {sel > todayK ? (
             <Text style={s.dim}>Not here yet.</Text>
-          ) : !d || (!d.entries.length && !d.weightLb && !d.bio?.length) ? (
+          ) : !d || (!d.entries.length && !d.weightLb && !d.bio?.length && !d.notes?.length) ? (
             <>
               <Text style={s.dim}>{note || 'Nothing logged this day.'}</Text>
               {dayChoice}
             </>
           ) : (
             <>
-              {rows.map(([a, b]) => (
-                <View key={a} style={[s.row, { justifyContent: 'space-between', paddingVertical: 5, borderBottomWidth: 1, borderBottomColor: C.line }]}>
+              {rows.map(([a, b], i) => (
+                <View key={`${a}${i}`} style={[s.row, { justifyContent: 'space-between', paddingVertical: 5, borderBottomWidth: 1, borderBottomColor: C.line }]}>
                   <Text style={s.body}>{a}</Text>
-                  <Text style={[s.body, { fontVariant: ['tabular-nums'] }]}>{b}</Text>
+                  <Text style={[s.body, { fontVariant: ['tabular-nums'], flexShrink: 1, textAlign: 'right', marginLeft: 12 }]}>{b}</Text>
                 </View>
               ))}
               {!!note && <Text style={[s.dim, { marginTop: 8 }]}>{note}</Text>}

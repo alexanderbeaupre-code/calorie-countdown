@@ -43,6 +43,8 @@ const dark = {
   fat: '#B57BE0',
   blue: '#5AA9FF', // biometrics
   blueSoft: '#14263D',
+  yellow: '#F5D04C', // notes
+  yellowSoft: '#3A3214',
 };
 
 const light: typeof dark = {
@@ -76,6 +78,8 @@ const light: typeof dark = {
   fat: '#A564D3',
   blue: '#2F7FE0',
   blueSoft: '#E6F0FC',
+  yellow: '#B98A00',
+  yellowSoft: '#FCF4D9',
 };
 
 export const C = { ...dark };

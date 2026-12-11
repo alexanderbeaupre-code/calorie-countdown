@@ -15,6 +15,8 @@ import { Button, Segmented } from '@/ui/Button';
 import { BurnChart, NetChart, type NetBar } from '@/ui/Charts';
 import { DateField } from '@/ui/DateField';
 import { ExerciseSearch } from '@/ui/ExerciseSearch';
+import { BioRows, Biometrics } from '@/ui/Biometrics';
+import { NoteRows, Notes } from '@/ui/Notes';
 import { FoodSearch } from '@/ui/FoodSearch';
 import { EntryRow } from '@/ui/LogList';
 import { NutrientBlock } from '@/ui/NutrientBlock';
@@ -82,7 +84,7 @@ function DayLogCards({ day }: { day: string }) {
         return (
           <View key={g.key}>
             {g.key === 'exercise' && newCat}
-            <View style={{ backgroundColor: C.panel, borderColor: C.line, borderWidth: 1, borderLeftWidth: 4, borderLeftColor: g.color, borderRadius: 14, padding: 12, marginBottom: 10 }}>
+            <View style={{ backgroundColor: C.panel, borderColor: C.line, borderWidth: 1, borderRadius: 14, padding: 12, marginBottom: 10 }}>
               <View style={[s.row, { justifyContent: 'space-between' }]}>
                 <Text style={{ fontFamily: F.digits, fontSize: 17, color: C.ink }}>{g.title}</Text>
                 <View style={[s.row, { gap: 10 }]}>
@@ -104,6 +106,27 @@ function DayLogCards({ day }: { day: string }) {
           </View>
         );
       })}
+      <SideCard title="Biometrics" color={C.blue} open={open === 'bio'} toggle={() => setOpen(open === 'bio' ? null : 'bio')}
+        form={<Biometrics day={day} today={days[day]} compact />} rows={<BioRows day={day} log={days[day]} />} />
+      <SideCard title="Notes" color={C.yellow} open={open === 'notes'} toggle={() => setOpen(open === 'notes' ? null : 'notes')}
+        form={<Notes day={day} log={days[day]} compact />} rows={<NoteRows day={day} log={days[day]} />} />
+    </View>
+  );
+}
+
+/** A Report log card for Biometrics or Notes: same look as the meal and exercise cards. */
+function SideCard({ title, color, open, toggle, form, rows }: { title: string; color: string; open: boolean; toggle: () => void; form: React.ReactNode; rows: React.ReactNode }) {
+  return (
+    <View style={{ backgroundColor: C.panel, borderColor: C.line, borderWidth: 1, borderRadius: 14, padding: 12, marginBottom: 10 }}>
+      <View style={[s.row, { justifyContent: 'space-between' }]}>
+        <Text style={{ fontFamily: F.digits, fontSize: 17, color: C.ink }}>{title}</Text>
+        <Pressable onPress={toggle} accessibilityRole="button" accessibilityState={{ expanded: open }} accessibilityLabel={open ? 'Done' : `Add to ${title}`}
+          style={(st) => ({ minHeight: 36, paddingHorizontal: 12, borderRadius: 10, borderWidth: 1, borderColor: open || hov(st) ? color : C.line, justifyContent: 'center' })}>
+          <Text style={{ color, fontWeight: '600', fontSize: 14 }}>{open ? 'Done' : '+ Add'}</Text>
+        </Pressable>
+      </View>
+      {open && <View style={{ marginTop: 8 }}>{form}</View>}
+      {rows}
     </View>
   );
 }
