@@ -26,7 +26,7 @@ export function withTime(at: number, t: string): number | null {
 /** A tiny mark by an item's time: a clock when it's the time it was logged, a pencil when you changed it. */
 export function TimeMark({ set }: { set: boolean }) {
   return (
-    <Text style={{ color: C.dim, fontSize: 10, opacity: 0.8 }} accessibilityLabel={set ? 'time set by you' : 'time it was logged'}>
+    <Text style={{ color: C.ink, fontSize: 15, opacity: 0.75 }} accessibilityLabel={set ? 'time set by you' : 'time it was logged'}>
       {set ? '✎' : '◷'}
     </Text>
   );
