@@ -87,8 +87,8 @@ function Clock({ profile: base, days, mode, burn }: { profile: Profile; days: Da
   if (mode === 'meal') return <MealView profile={profile} days={days} todayK={todayK} now={now} />;
   if (mode === 'overall') {
     if ((plan === 'cut' || plan === 'bulk') && plans.phase) return <PhaseView profile={base} c={plans.phase.progress} />;
-    if (plan === 'maintain') return <MaintainView profile={base} days={days} todayK={todayK} now={now} />;
-    const o = overallClock(profile, days, now);
+    if (plan === 'maintain') return <MaintainView profile={base} days={days} todayK={todayK} now={now} unlocked={burn?.unlocked} />;
+    const o = overallClock(profile, days, now, !!burn?.unlocked);
     const sameYear = o.goalDate.getFullYear() === now.getFullYear();
     const when = o.goalDate.toLocaleDateString('en-US', sameYear ? { month: 'short', day: 'numeric' } : { month: 'short', year: 'numeric' });
     return (
@@ -298,7 +298,7 @@ function PhaseView({ profile, c }: { profile: Profile; c: PhaseProgress }) {
 }
 
 /** Maintenance: last 7 days' balance against your burn, plus the weight trend. */
-function MaintainView({ profile, days, todayK, now }: { profile: Profile; days: Days; todayK: string; now: Date }) {
+function MaintainView({ profile, days, todayK, now, unlocked }: { profile: Profile; days: Days; todayK: string; now: Date; unlocked?: boolean }) {
   const p0 = { ...profile, deficitTarget: 0 };
   let net = 0;
   let logged = 0;
@@ -317,6 +317,7 @@ function MaintainView({ profile, days, todayK, now }: { profile: Profile; days: 
   const before = twoWeeks.length ? trend[twoWeeks[twoWeeks.length - 1]] : null;
   const change = latest != null && before != null ? latest - before : null;
   const cutEnded = profile.plan === 'cut' && profile.phase && todayK > profile.phase.end;
+  const showTrend = !!unlocked;
   return (
     <>
       <Text style={[s.dim, { textAlign: 'center' }]}>7-day balance vs your burn</Text>
@@ -324,11 +325,11 @@ function MaintainView({ profile, days, todayK, now }: { profile: Profile; days: 
       <Text style={[s.body, { textAlign: 'center', fontWeight: '600' }]}>
         {cutEnded ? `Your cut ended ${shortDate(profile.phase!.end)}. You’re in maintenance. ` : ''}
         {net <= 0 ? `${fmt(-net)} under your burn this week.` : `${fmt(net)} over your burn this week.`}
-        {change != null ? ` Trend weight ${change <= 0 ? 'down' : 'up'} ${Math.abs(change).toFixed(1)} lb in 2 weeks.` : ''}
+        {showTrend && change != null ? ` Trend weight ${change <= 0 ? 'down' : 'up'} ${Math.abs(change).toFixed(1)} lb in 2 weeks.` : ''}
       </Text>
       <View style={[s.row, { marginTop: 14 }]}>
         <Stat value={logged ? `${net / logged > 0 ? '+' : net < 0 ? '−' : ''}${fmt(Math.abs(net / logged))}` : '—'} label="average a day" />
-        <Stat value={latest != null ? latest.toFixed(1) : '—'} label="trend weight" />
+        <Stat value={showTrend ? (latest != null ? latest.toFixed(1) : '—') : 'locked'} label={showTrend ? 'trend weight' : 'trend (2 weeks)'} />
         <Stat value={`${logged} of 7`} label="days logged" />
       </View>
     </>

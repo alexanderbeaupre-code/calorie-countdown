@@ -92,7 +92,7 @@ export default function CalendarScreen() {
   };
   if (lv != null) rows.push([isToday ? 'So far today' : 'As logged', describe(lv)]);
   if (d?.weightLb) rows.push(['Weigh-in', `${d.weightLb} lb`]);
-  if (trend[sel] != null) rows.push(['Trend weight', `${trend[sel].toFixed(1)} lb`]);
+  if (burn?.unlocked && trend[sel] != null) rows.push(['Trend weight', `${trend[sel].toFixed(1)} lb`]);
   let note = '';
   if (!isToday && sel < todayK && !hasFood(d))
     note = d?.status === 'fast' ? 'Marked as a fast: nothing eaten, so the whole day’s burn counts.' : d?.status === 'skip' ? 'Left out: this day isn’t counted.' : 'Nothing logged, so this day counts as maintenance. Mark it below if that’s not right.';

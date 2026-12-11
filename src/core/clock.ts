@@ -351,7 +351,8 @@ export function latestWeight(p: Pick<Profile, 'weightLb'>, days: Days, k: string
   return best ? { lb: days[best].weightLb!, day: best } : { lb: p.weightLb, day: null };
 }
 
-export function overallClock(p: Profile, days: Days, now: Date) {
+/** `useScale` false (trend weight still locked) paces the goal date on the target deficit. */
+export function overallClock(p: Profile, days: Days, now: Date, useScale = true) {
   const tk = todayKey(p, now);
   const trend = trendWeights(days);
   const weighKeys = Object.keys(days)
@@ -375,7 +376,7 @@ export function overallClock(p: Profile, days: Days, now: Date) {
   const lbToGo = remaining / KCAL_PER_LB;
   const progress = Math.min(1, Math.max(0, (startLb - p.goalLb - lbToGo) / Math.max(0.1, startLb - p.goalLb)));
 
-  const cal = calibrateBurn(days, tk);
+  const cal = useScale ? calibrateBurn(days, tk) : null;
   const pacePerDay = cal ? Math.max(50, cal.deficitPerDay) : p.deficitTarget;
   const goalDate = new Date(now.getTime() + (remaining / pacePerDay) * DAY_MS);
   return { remaining, lbToGo, progress, pacePerDay, paceFromScale: !!cal, goalDate, trendLb: fromLb };
