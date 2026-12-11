@@ -1,9 +1,8 @@
 /**
- * A day's entries, grouped by meal (and exercise). Swipe a row left for Favorite, Recipe and Remove.
+ * A day’s entries, grouped by meal (and exercise). Swipe a row left for Favorite, Recipe and Remove.
  */
 import { useEffect, useRef, useState } from 'react';
-import { Pressable, Text, TextInput, View } from 'react-native';
-import Swipeable, { type SwipeableMethods } from 'react-native-gesture-handler/ReanimatedSwipeable';
+import { Platform, Pressable, ScrollView, Text, TextInput, View, type ScrollViewInstance } from 'react-native';
 
 import { allMeals, mealLabel, mealOf, type Entry, type Meal } from '@/core/clock';
 import { useStore } from '@/data/store';
@@ -11,14 +10,14 @@ import { useStore } from '@/data/store';
 import { Button } from './Button';
 import { C, fmt, s } from './theme';
 
-function Action({ label, color, onPress }: { label: string; color: string; onPress: () => void }) {
+function Action({ label, color, onPress, light }: { label: string; color: string; onPress: () => void; light?: boolean }) {
   return (
     <Pressable
       onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel={label}
-      style={({ pressed }) => ({ width: 76, alignItems: 'center', justifyContent: 'center', backgroundColor: color, opacity: pressed ? 0.75 : 1 })}>
-      <Text style={{ color: C.onAccent, fontWeight: '700', fontSize: 13 }}>{label}</Text>
+      style={({ pressed }) => ({ width: ACTION_W, alignItems: 'center', justifyContent: 'center', backgroundColor: color, opacity: pressed ? 0.75 : 1 })}>
+      <Text style={{ color: light ? '#FFFFFF' : '#1A1A1A', fontWeight: '700', fontSize: 13 }}>{label}</Text>
     </Pressable>
   );
 }
@@ -59,9 +58,16 @@ function RecipePicker({ entry, onDone }: { entry: Entry; onDone: (msg: string) =
   );
 }
 
+const ACTION_W = 76;
+
+/**
+ * A logged item. Swiping left reveals the actions. This is a plain horizontal scroll that snaps
+ * open or closed, so the browser (or OS) decides the direction: vertical drags always scroll the page.
+ */
 export function EntryRow({ day, entry }: { day: string; entry: Entry }) {
   const { removeEntry, toggleFavorite, isFavorite } = useStore();
-  const ref = useRef<SwipeableMethods>(null);
+  const ref = useRef<ScrollViewInstance>(null);
+  const [width, setWidth] = useState(0);
   const [recipeOpen, setRecipeOpen] = useState(false);
   const [note, setNote] = useState('');
   useEffect(() => {
@@ -71,21 +77,23 @@ export function EntryRow({ day, entry }: { day: string; entry: Entry }) {
   }, [note]);
   const fav = isFavorite(entry);
   const food = entry.kind === 'food';
+  const actionsW = ACTION_W * (food ? 3 : 2);
+  const close = () => ref.current?.scrollTo({ x: 0, animated: true });
+  const snap = (Platform.OS === 'web' ? { scrollSnapType: 'x mandatory', overscrollBehaviorX: 'contain' } : {}) as object;
+  const snapItem = (align: 'start' | 'end') => (Platform.OS === 'web' ? { scrollSnapAlign: align } : {}) as object;
+
   return (
-    <View>
-      <Swipeable
+    <View onLayout={(e) => setWidth(e.nativeEvent.layout.width)}>
+      <ScrollView
         ref={ref}
-        friction={1.5}
-        rightThreshold={40}
-        overshootRight={false}
-        renderRightActions={() => (
-          <View style={{ flexDirection: 'row' }}>
-            <Action label={fav ? 'Unfavorite' : 'Favorite'} color={C.gold} onPress={() => { toggleFavorite(entry); setNote(fav ? 'Removed from favorites.' : 'Saved to favorites.'); ref.current?.close(); }} />
-            {food && <Action label="Recipe" color={C.coral} onPress={() => { setRecipeOpen(true); setNote(''); ref.current?.close(); }} />}
-            <Action label="Remove" color={C.missLine} onPress={() => removeEntry(day, entry.id)} />
-          </View>
-        )}>
-        <View style={[s.row, { justifyContent: 'space-between', paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: C.line, backgroundColor: C.bg }]}>
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        bounces={false}
+        decelerationRate="fast"
+        snapToOffsets={[0, actionsW]}
+        snapToEnd={false}
+        style={snap}>
+        <View style={[s.row, snapItem('start'), { width: width || '100%', justifyContent: 'space-between', paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: C.line, backgroundColor: C.bg }]}>
           <View style={{ flex: 1 }}>
             <Text style={s.body} numberOfLines={2}>{fav ? '★ ' : ''}{entry.label || (food ? 'Food' : 'Workout')}</Text>
             <Text style={s.dim}>{new Date(entry.at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}</Text>
@@ -94,7 +102,12 @@ export function EntryRow({ day, entry }: { day: string; entry: Entry }) {
             {food ? '+' : '−'}{fmt(entry.kcal)}
           </Text>
         </View>
-      </Swipeable>
+        <View style={[{ flexDirection: 'row', width: actionsW }, snapItem('end')]}>
+          <Action label={fav ? 'Unfavorite' : 'Favorite'} color={C.gold} onPress={() => { toggleFavorite(entry); setNote(fav ? 'Removed from favorites.' : 'Saved to favorites.'); close(); }} />
+          {food && <Action label="Recipe" color={C.coral} onPress={() => { setRecipeOpen(true); setNote(''); close(); }} />}
+          <Action label="Remove" light color="#B8352A" onPress={() => removeEntry(day, entry.id)} />
+        </View>
+      </ScrollView>
       {recipeOpen && <RecipePicker entry={entry} onDone={(m) => { setRecipeOpen(false); setNote(m); }} />}
       {!!note && <Text style={[s.dim, { color: food ? C.coral : C.glow, marginTop: 4 }]}>{note}</Text>}
     </View>

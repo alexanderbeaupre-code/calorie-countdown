@@ -70,12 +70,27 @@ const fromRow = (r: ProfileRow): Profile => ({
   dayStartHour: r.day_start_hour ?? 0, kitchenClose: r.kitchen_close ?? null,
 });
 
+const PAGE = 1000;
+
+/** Run a ranged query page by page until a short page comes back. */
+async function fetchAll<T>(page: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: unknown }>) {
+  const data: T[] = [];
+  for (let from = 0; ; from += PAGE) {
+    const r = await page(from, from + PAGE - 1);
+    if (r.error) return { data: null, error: r.error };
+    data.push(...(r.data ?? []));
+    if (!r.data || r.data.length < PAGE) return { data, error: null };
+  }
+}
+
 async function pull(userId: string): Promise<Saved | null> {
   if (!supabase) return null;
+  const sb = supabase;
   const [p, e, w] = await Promise.all([
-    supabase.from('profiles').select('*').eq('user_id', userId).maybeSingle(),
-    supabase.from('entries').select('id,day,kind,kcal,label,logged_at,meal,nutrients,source').eq('user_id', userId),
-    supabase.from('weigh_ins').select('day,weight_lb').eq('user_id', userId),
+    sb.from('profiles').select('*').eq('user_id', userId).maybeSingle(),
+    // The API returns at most 1,000 rows per request, so page through everything
+    fetchAll((from, to) => sb.from('entries').select('id,day,kind,kcal,label,logged_at,meal,nutrients,source').eq('user_id', userId).order('id').range(from, to)),
+    fetchAll((from, to) => sb.from('weigh_ins').select('day,weight_lb').eq('user_id', userId).order('day').range(from, to)),
   ]);
   if (p.error || e.error || w.error) throw p.error ?? e.error ?? w.error;
   if (!p.data) return null;
@@ -342,7 +357,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           }
           // Drop imported rows a re-import no longer has (same day, different file)
           const keep = new Set(rows.map((r) => r.id));
-          const { data: old, error: oldErr } = await supabase.from('entries').select('id,day').eq('user_id', userId).eq('source', 'cronometer');
+          const sb = supabase;
+          const { data: old, error: oldErr } = await fetchAll<{ id: string; day: string }>((from, to) => sb.from('entries').select('id,day').eq('user_id', userId).eq('source', 'cronometer').order('id').range(from, to));
           if (oldErr) throw oldErr;
           const stale = (old ?? []).filter((r) => changed.includes(r.day) && !keep.has(r.id)).map((r) => r.id);
           for (let i = 0; i < stale.length; i += 200) {
