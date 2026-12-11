@@ -278,8 +278,8 @@ function RangeReport({ range, todayK, openDay }: { range: Exclude<Range, 'day'>;
                 const on = x === ph;
                 return (
                   <Pressable key={x.start} onPress={() => setPhaseSel(i)} accessibilityRole="radio" accessibilityState={{ checked: on }}
-                    style={{ borderWidth: 1, borderColor: on ? C.glow : C.line, backgroundColor: on ? C.glowSoft : 'transparent', borderRadius: 12, paddingHorizontal: 12, minHeight: 36, justifyContent: 'center' }}>
-                    <Text style={{ color: on ? C.glow : C.ink, fontSize: 14 }}>{shortDate(x.start)} – {shortDate(x.end)}</Text>
+                    style={{ borderWidth: 1, borderColor: on ? C.ink : C.line, backgroundColor: on ? C.line : 'transparent', borderRadius: 12, paddingHorizontal: 12, minHeight: 36, justifyContent: 'center' }}>
+                    <Text style={{ color: C.ink, fontSize: 14 }}>{shortDate(x.start)} – {shortDate(x.end)}</Text>
                   </Pressable>
                 );
               })}

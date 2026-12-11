@@ -217,8 +217,8 @@ function Chips({ value, options, onChange }: { value: number; options: { value: 
         return (
           <Pressable key={o.value} onPress={() => onChange(o.value)} accessibilityRole="radio" accessibilityState={{ selected: on }}
             style={(st) => ({ minHeight: 40, paddingHorizontal: 12, borderRadius: 10, borderWidth: 1, justifyContent: 'center',
-              borderColor: on || hov(st) ? C.glow : C.line, backgroundColor: on ? C.glowSoft : C.panel })}>
-            <Text style={{ color: on ? C.glow : C.ink, fontSize: 14, fontWeight: on ? '600' : '400' }}>{o.label}</Text>
+              borderColor: on ? C.ink : hov(st) ? C.dim : C.line, backgroundColor: on ? C.line : C.panel })}>
+            <Text style={{ color: C.ink, fontSize: 14, fontWeight: on ? '600' : '400' }}>{o.label}</Text>
           </Pressable>
         );
       })}
@@ -292,7 +292,7 @@ function StatsSection() {
       <Text style={[s.dim, { marginTop: 12, marginBottom: 6 }]}>Everyday activity, not counting workouts. Workouts you log are added on top.</Text>
       <View style={{ gap: 6 }}>
         {ACTIVITY.map((a) => (
-          <Button key={a.value} label={a.label} onPress={() => setF((x) => ({ ...x, act: a.value }))} style={{ alignItems: 'flex-start', borderColor: f.act === a.value ? C.glow : C.line }} textStyle={{ color: f.act === a.value ? C.glow : C.ink, fontWeight: '500' }} />
+          <Button key={a.value} label={a.label} onPress={() => setF((x) => ({ ...x, act: a.value }))} style={{ alignItems: 'flex-start', borderColor: f.act === a.value ? C.ink : C.line, backgroundColor: f.act === a.value ? C.line : C.panel }} textStyle={{ color: C.ink, fontWeight: '500' }} />
         ))}
       </View>
 
@@ -649,7 +649,7 @@ export default function SettingsScreen() {
         <View style={{ gap: 8, marginTop: 16 }}>
           {PAGES.map((x) => (
             <Pressable key={x.key} onPress={() => (x.key === 'foods' ? router.push('/foods') : setPage(x.key))} accessibilityRole="button"
-              style={(st) => [s.card, s.row, { justifyContent: 'space-between', borderColor: hov(st) ? C.glow : C.line }]}>
+              style={(st) => [s.card, s.row, { justifyContent: 'space-between', borderColor: hov(st) ? C.dim : C.line }]}>
               <View style={{ flex: 1 }}>
                 <Text style={[s.body, { fontWeight: '600' }]}>{x.title}</Text>
                 <Text style={s.dim}>{summary[x.key]}</Text>

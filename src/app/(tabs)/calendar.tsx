@@ -163,9 +163,9 @@ export default function CalendarScreen() {
             <Pressable key={c.v} disabled={c.v === 'logged' || (on && c.v !== 'wild')} onPress={() => { if (c.v !== 'logged') setPending(c.v); }}
               accessibilityRole="radio" accessibilityState={{ selected: on }}
               style={(st) => ({ paddingHorizontal: 12, minHeight: 38, justifyContent: 'center', borderRadius: 10, borderWidth: 1,
-                borderColor: on ? (c.v === 'wild' ? C.coral : C.glow) : hov(st) ? C.ink : C.line,
-                backgroundColor: on ? (c.v === 'wild' ? C.coralSoft : C.glowSoft) : 'transparent' })}>
-              <Text style={{ color: on ? (c.v === 'wild' ? C.coral : C.glow) : C.ink, fontSize: 14, fontWeight: '600' }}>{c.label}</Text>
+                borderColor: on ? C.ink : hov(st) ? C.dim : C.line,
+                backgroundColor: on ? C.line : 'transparent' })}>
+              <Text style={{ color: C.ink, fontSize: 14, fontWeight: '600' }}>{c.label}</Text>
             </Pressable>
           );
         })}
@@ -230,7 +230,16 @@ export default function CalendarScreen() {
         </Text>
 
         <View style={[s.card, { marginTop: 12 }]}>
-          <Text style={{ fontFamily: F.digits, color: C.ink, fontSize: 18 }}>{parseKey(sel).toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' })}</Text>
+          <View style={[s.row, { justifyContent: 'space-between' }]}>
+            <Text style={{ fontFamily: F.digits, color: C.ink, fontSize: 18 }}>{parseKey(sel).toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' })}</Text>
+            {sel <= todayK && (
+              <Pressable onPress={() => router.navigate({ pathname: '/report', params: { day: sel, t: String(Date.now()) } })}
+                accessibilityRole="link" accessibilityLabel={`Open ${sel} in Report`}
+                style={(st) => ({ width: 34, height: 34, borderRadius: 10, borderWidth: 1, borderColor: hov(st) ? C.dim : C.line, alignItems: 'center', justifyContent: 'center' })}>
+                <Text style={{ color: C.ink, fontSize: 16 }}>↗</Text>
+              </Pressable>
+            )}
+          </View>
           {sel > todayK ? (
             <Text style={s.dim}>Not here yet.</Text>
           ) : !d || (!d.entries.length && !d.weightLb && !d.bio?.length && !d.notes?.length) ? (
@@ -249,12 +258,6 @@ export default function CalendarScreen() {
               {!!note && <Text style={[s.dim, { marginTop: 8 }]}>{note}</Text>}
               {dayChoice}
             </>
-          )}
-          {sel <= todayK && (
-            <View style={{ marginTop: 10 }}>
-              <Button label="Open in Report" primary onPress={() => router.navigate({ pathname: '/report', params: { day: sel, t: String(Date.now()) } })}
-                accessibilityLabel={`Open ${sel} in Report`} />
-            </View>
           )}
         </View>
 
