@@ -1,3 +1,4 @@
+import { fastBrokenOn, fastLabel } from '@/core/fasting';
 import { useMemo, useState } from 'react';
 import { router } from 'expo-router';
 import { Pressable, ScrollView, Text, View } from 'react-native';
@@ -106,6 +107,8 @@ export default function CalendarScreen() {
     const vsGoal = tgt > 0 ? (v <= 0 ? `${fmt(-v)} past goal` : `${fmt(v)} from goal`) : tgt < 0 ? (v >= 0 ? `${fmt(v)} past goal` : `${fmt(-v)} short of goal`) : '';
     return `${n <= 0 ? `${fmt(-n)} deficit` : `${fmt(n)} surplus`}${vsGoal ? ` · ${vsGoal}` : ''}`;
   };
+  const fast = fastBrokenOn(days, sel);
+  if (fast != null) rows.push(['Fast', fastLabel(fast), C.ink]);
   if (lv != null) rows.push([isToday ? 'So far today' : 'As logged', describe(lv), tone(lv, tgt).fg]);
   const body: Row[] = [];
   if (d?.weightLb) body.push(['Weight', `${d.weightLb} lb`, C.blue]);

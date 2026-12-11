@@ -42,7 +42,7 @@
     "ios": "expo start --ios",
     "web": "expo start --web",
     "lint": "expo lint",
-    "test": "node --test tests/clock.test.ts tests/nutrients.test.ts tests/cronometer.test.ts tests/plan.test.ts tests/mealplan.test.ts tests/burn.test.ts tests/biometrics.test.ts tests/notes.test.ts tests/dragdrop.test.ts tests/wild.test.ts",
+    "test": "node --test tests/clock.test.ts tests/nutrients.test.ts tests/cronometer.test.ts tests/plan.test.ts tests/mealplan.test.ts tests/burn.test.ts tests/biometrics.test.ts tests/notes.test.ts tests/dragdrop.test.ts tests/wild.test.ts tests/fasting.test.ts",
     "typecheck": "tsc --noEmit",
     "build:web": "expo export -p web"
   },
