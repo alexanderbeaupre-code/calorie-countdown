@@ -82,7 +82,7 @@ export function CronometerImport() {
       `Imported ${plural(r.entries, 'entry').replace('entrys', 'entries')} across ${plural(r.days, 'day')}` +
         (r.weighIns ? ` and ${plural(r.weighIns, 'weigh-in')}` : '') +
         (r.skippedDays ? `. Skipped ${plural(r.skippedDays, 'day')} you’d already logged here` : '') +
-        (r.error ? `. Saved on this device, but syncing failed: ${r.error}` : r.synced ? '. Synced to your account.' : '. Saved on this device.'),
+        (r.error ? `. Saved on this device; it couldn’t sync yet (${r.error}) and will try again next time the app loads` : r.synced ? '. Synced to your account.' : '. Saved on this device.'),
     );
   };
 

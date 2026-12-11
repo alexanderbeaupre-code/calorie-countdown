@@ -79,3 +79,18 @@ test('goal mode: daily deficit worked out from goal weight and date', async () =
   assert.equal(!fast.ok && 'earliest' in fast ? fast.earliest : '', '2027-02-11'); // 52,500 / 825 a day = 64 days
   assert.equal(impliedGoalDate({ ...base, deficitTarget: 500 }, 165, '2026-12-10'), '2027-03-24'); // 15 lb at 500/day = 105 days
 });
+
+test('sync: unsent changes survive loading the account', async () => {
+  const { mergePending } = await import('../src/core/sync.ts');
+  const e = (id: string) => ({ id, kind: 'food' as const, kcal: 100, label: id, at: 0 });
+  const server = { days: { '2026-12-01': { entries: [e('a'), e('gone')] } }, pending: { upsert: [], del: [], weights: [] } };
+  const local = {
+    days: { '2026-12-01': { entries: [e('a'), e('new')] }, '2026-12-02': { entries: [e('imp')], weightLb: 160 } },
+    pending: { upsert: ['new', 'imp'], del: ['gone'], weights: ['2026-12-02'] },
+  };
+  const m = mergePending(server, local);
+  assert.deepEqual(m.days['2026-12-01'].entries.map((x) => x.id).sort(), ['a', 'new']);
+  assert.deepEqual(m.days['2026-12-02'].entries.map((x) => x.id), ['imp']);
+  assert.equal(m.days['2026-12-02'].weightLb, 160);
+  assert.equal(mergePending(server, { days: {}, pending: { upsert: [], del: [], weights: [] } }), server); // nothing pending: server as is
+});

@@ -10,7 +10,8 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 
 import { mealForTime, mealId, MEALS, todayKey, type Days, type DayStatus, type Entry, type Favorite, type Meal, type MealDef, type Profile, type Recipe } from '@/core/clock';
 import { addNutrients, cleanNutrients, type Nutrients } from '@/core/nutrients';
-import type { CronometerImport } from '@/core/cronometer';
+import { stableId, type CronometerImport } from '@/core/cronometer';
+import { findEntry, mergePending, noPending, type Pending } from '@/core/sync';
 import type { Phase, Plan } from '@/core/plan';
 import { customFood, recordUse, type Food, type UsedFood } from '@/data/foods';
 import { storage } from '@/lib/local-storage';
@@ -23,11 +24,19 @@ type Saved = {
   favorites: Favorite[]; recipes: Recipe[]; history: UsedFood[];
   meals: MealDef[]; // the user's own meal categories, after the built-in four
   theme: ThemeMode; // this device only
+  /**
+   * Changes not yet confirmed by the server (made signed out, offline, or when a request failed).
+   * Loading the account merges these on top instead of losing them, then sends them.
+   */
+  pending: Pending;
+  device: string; // random id for this install, used to make imported ids unique before sign-in
+  owner?: string | null; // the account this copy belongs to; another account signing in starts from its own data
 };
+
 
 const KEY = 'calorie-countdown:v1';
 const OLD_KEY = 'countdown-calorie:v1'; // name before the rename; read once and migrated
-const empty: Saved = { v: 1, profile: null, days: {}, mode: 'today', favorites: [], recipes: [], history: [], meals: [], theme: 'dark' };
+const empty: Saved = { v: 1, profile: null, days: {}, mode: 'today', favorites: [], recipes: [], history: [], meals: [], theme: 'dark', pending: noPending, device: '' };
 const MEAL_NAMES = new Set(['breakfast', 'lunch', 'dinner', 'snack', 'food', 'workout']);
 
 function parse(raw: string | null | undefined): Saved | null {
@@ -42,9 +51,9 @@ function parse(raw: string | null | undefined): Saved | null {
 
 function load(): Saved {
   const cur = parse(storage?.getItem(KEY));
-  if (cur?.profile) return cur;
   // Data saved before the rename lives under the old key
-  return parse(storage?.getItem(OLD_KEY)) ?? cur ?? empty;
+  const s = cur?.profile ? cur : parse(storage?.getItem(OLD_KEY)) ?? cur ?? empty;
+  return { ...s, pending: s.pending ?? noPending, device: s.device || uid() };
 }
 
 const sameItem = (a: { kind: string; label: string; kcal: number }, b: { kind: string; label: string; kcal: number }) =>
@@ -113,8 +122,34 @@ async function pull(userId: string): Promise<Saved | null> {
     recipes: Array.isArray(row.recipes) ? row.recipes : [],
     history: Array.isArray(row.history) ? row.history : [],
     meals: Array.isArray(row.meals) ? row.meals : [],
-    theme: 'dark',
+    theme: 'dark', pending: noPending, device: '',
   };
+}
+
+const entryRow = (userId: string, day: string, e: Entry) => ({
+  id: e.id, user_id: userId, day, kind: e.kind, kcal: e.kcal, label: e.label, logged_at: new Date(e.at).toISOString(),
+  meal: e.meal ?? null, nutrients: e.nutrients ?? null, source: e.source ?? 'manual',
+});
+
+/** Send unsent changes. Returns what's still pending (empty when everything went through). */
+async function flushPending(userId: string, s: Saved): Promise<Pending> {
+  const p = s.pending ?? noPending;
+  if (!supabase || (!p.upsert.length && !p.del.length && !p.weights.length)) return p;
+  const rows = p.upsert.map((id) => findEntry(s.days, id)).filter((x): x is [string, Entry] => !!x).map(([k, e]) => entryRow(userId, k, e));
+  for (let i = 0; i < rows.length; i += 500) {
+    const { error } = await supabase.from('entries').upsert(rows.slice(i, i + 500));
+    if (error) throw error;
+  }
+  for (let i = 0; i < p.del.length; i += 200) {
+    const { error } = await supabase.from('entries').delete().in('id', p.del.slice(i, i + 200));
+    if (error) throw error;
+  }
+  const weighs = p.weights.filter((k) => s.days[k]?.weightLb != null).map((k) => ({ user_id: userId, day: k, weight_lb: s.days[k].weightLb! }));
+  if (weighs.length) {
+    const { error } = await supabase.from('weigh_ins').upsert(weighs);
+    if (error) throw error;
+  }
+  return noPending;
 }
 
 async function pushAll(userId: string, s: Saved) {
@@ -213,8 +248,20 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       try {
         const server = await pull(userId);
         if (cancelled) return;
-        if (server) setState({ ...server, theme: stateRef.current.theme });
-        else await pushAll(userId, stateRef.current);
+        const local = stateRef.current;
+        const mine = !local.owner || local.owner === userId; // data on this device is this account's (or from before sign-in)
+        if (server) {
+          const merged = { ...(mine ? mergePending(server, local) : server), theme: local.theme, device: local.device, owner: userId };
+          setState(merged);
+          const left = await flushPending(userId, merged);
+          if (!cancelled) setState((s) => ({ ...s, pending: left }));
+        } else if (mine) {
+          await pushAll(userId, local);
+          if (!cancelled) setState((s) => ({ ...s, pending: noPending, owner: userId }));
+        } else {
+          // A new account on a device that held someone else's data: start fresh
+          setState({ ...empty, theme: local.theme, device: local.device, owner: userId });
+        }
         setSyncError(null);
       } catch (e) {
         if (!cancelled) setSyncError(e instanceof Error ? e.message : 'Sync failed');
@@ -226,15 +273,36 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, [userId]);
 
   const remote = useCallback(
-    (fn: (id: string) => PromiseLike<{ error: { message: string } | null }>) => {
+    (fn: (id: string) => PromiseLike<{ error: { message: string } | null }>, onOk?: () => void) => {
       if (!supabase || !userId) return;
       fn(userId).then(
-        (r) => setSyncError(r.error ? r.error.message : null),
+        (r) => {
+          setSyncError(r.error ? r.error.message : null);
+          if (!r.error) onOk?.();
+        },
         (e: unknown) => setSyncError(e instanceof Error ? e.message : 'Sync failed'),
       );
     },
     [userId],
   );
+
+  /** Mark entry/weight changes as unsent; clear them once the server confirms. */
+  const mark = useCallback((add: Partial<Pending>) => {
+    setState((s) => {
+      const p = s.pending ?? noPending;
+      const del = new Set([...p.del, ...(add.del ?? [])]);
+      const upsert = new Set([...p.upsert, ...(add.upsert ?? [])].filter((id) => !(add.del ?? []).includes(id)));
+      for (const id of add.upsert ?? []) del.delete(id);
+      return { ...s, pending: { upsert: [...upsert], del: [...del], weights: [...new Set([...p.weights, ...(add.weights ?? [])])] } };
+    });
+  }, []);
+  const settle = useCallback((done: Partial<Pending>) => {
+    setState((s) => {
+      const p = s.pending ?? noPending;
+      const rm = (xs: string[], ys: string[] = []) => xs.filter((x) => !ys.includes(x));
+      return { ...s, pending: { upsert: rm(p.upsert, done.upsert), del: rm(p.del, done.del), weights: rm(p.weights, done.weights) } };
+    });
+  }, []);
 
   const setLists = useCallback(
     (patch: Partial<Pick<Saved, 'favorites' | 'recipes' | 'meals'>>) => {
@@ -257,7 +325,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           return { ...s, profile: p, days: { ...s.days, [k]: { ...d, weightLb: p.weightLb } } };
         });
         remote((id) => supabase!.from('profiles').upsert(toRow(id, p, stateRef.current.mode)));
-        remote((id) => supabase!.from('weigh_ins').upsert({ user_id: id, day: k, weight_lb: p.weightLb }));
+        mark({ weights: [k] });
+        remote((id) => supabase!.from('weigh_ins').upsert({ user_id: id, day: k, weight_lb: p.weightLb }), () => settle({ weights: [k] }));
       },
       setMode: (mode) => {
         setState((s) => ({ ...s, mode }));
@@ -277,12 +346,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           const d = s.days[k] ?? { entries: [] };
           return { ...s, ...(history && { history }), days: { ...s.days, [k]: { ...d, entries: [...d.entries, e] } } };
         });
-        remote((id) =>
-          supabase!.from('entries').insert({
-            id: e.id, user_id: id, day: k, kind, kcal: e.kcal, label: e.label, logged_at: new Date(e.at).toISOString(),
-            meal: e.meal ?? null, nutrients: e.nutrients ?? null,
-          }),
-        );
+        mark({ upsert: [e.id] });
+        remote((id) => supabase!.from('entries').upsert(entryRow(id, k, e)), () => settle({ upsert: [e.id] }));
         if (history) remote((id) => supabase!.from('profiles').update({ history }).eq('user_id', id));
       },
       removeEntry: (day, entryId) => {
@@ -291,7 +356,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           if (!d) return s;
           return { ...s, days: { ...s.days, [day]: { ...d, entries: d.entries.filter((e) => e.id !== entryId) } } };
         });
-        remote(() => supabase!.from('entries').delete().eq('id', entryId));
+        mark({ del: [entryId] });
+        remote(() => supabase!.from('entries').delete().eq('id', entryId), () => settle({ del: [entryId] }));
       },
       isFavorite: (e) => stateRef.current.favorites.some((f) => sameItem(f, e)),
       toggleFavorite: (e) => {
@@ -330,12 +396,24 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         const cur = stateRef.current;
         const days: Days = { ...cur.days };
         const changed: string[] = [];
+        const added: string[] = [];
+        const replaced: string[] = [];
+        const weighDays: string[] = [];
         let entries = 0, weighIns = 0, skippedDays = 0;
-        for (const [k, inc] of Object.entries(data.days)) {
+        // Ids are stable per file row; mixing in the account (or this device) keeps them unique between people
+        const salt = userId ?? cur.device;
+        for (const [k, raw] of Object.entries(data.days)) {
+          const inc = { ...raw, entries: raw.entries.map((e) => ({ ...e, id: stableId(`${salt}|${e.id}`) })) };
           const have = days[k] ?? { entries: [] };
           const own = have.entries.filter((e) => e.source !== 'cronometer');
           const skip = skipLoggedDays && own.length > 0 && inc.entries.length > 0;
           if (skip) skippedDays++;
+          if (!skip) {
+            added.push(...inc.entries.map((e) => e.id));
+            const keepIds = new Set(inc.entries.map((e) => e.id));
+            replaced.push(...have.entries.filter((e) => e.source === 'cronometer' && !keepIds.has(e.id)).map((e) => e.id));
+          }
+          if (have.weightLb == null && inc.weightLb != null) weighDays.push(k);
           const next = {
             ...have,
             // Re-importing replaces earlier imported entries for that day; the user's own entries stay
@@ -359,16 +437,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         history = history.sort((a, b) => b.lastUsed - a.lastUsed).slice(0, 300);
         const meals = [...cur.meals, ...data.meals.filter((m) => !cur.meals.some((x) => x.value === m.value))].slice(0, 12);
         setState((s) => ({ ...s, days, history, meals }));
+        mark({ upsert: added, del: replaced, weights: weighDays });
 
         const result: ImportResult = { days: changed.length, entries, weighIns, skippedDays, synced: false };
         if (!supabase || !userId) return result;
         try {
-          const rows = changed.flatMap((k) =>
-            days[k].entries.filter((e) => e.source === 'cronometer').map((e) => ({
-              id: e.id, user_id: userId, day: k, kind: e.kind, kcal: e.kcal, label: e.label, logged_at: new Date(e.at).toISOString(),
-              meal: e.meal ?? null, nutrients: e.nutrients ?? null, source: 'cronometer',
-            })),
-          );
+          const rows = changed.flatMap((k) => days[k].entries.filter((e) => e.source === 'cronometer').map((e) => entryRow(userId, k, e)));
           for (let i = 0; i < rows.length; i += 500) {
             const { error } = await supabase.from('entries').upsert(rows.slice(i, i + 500));
             if (error) throw error;
@@ -390,6 +464,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           }
           const { error } = await supabase.from('profiles').update({ history, meals }).eq('user_id', userId);
           if (error) throw error;
+          settle({ upsert: added, del: replaced, weights: weighDays });
           setSyncError(null);
           return { ...result, synced: true };
         } catch (e) {
@@ -399,11 +474,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         }
       },
       removeImported: () => {
+        const ids = Object.values(stateRef.current.days).flatMap((d) => d.entries.filter((e) => e.source === 'cronometer').map((e) => e.id));
+        mark({ del: ids });
         setState((s) => ({
           ...s,
           days: Object.fromEntries(Object.entries(s.days).map(([k, d]) => [k, { ...d, entries: d.entries.filter((e) => e.source !== 'cronometer') }])),
         }));
-        remote((id) => supabase!.from('entries').delete().eq('user_id', id).eq('source', 'cronometer'));
+        remote((id) => supabase!.from('entries').delete().eq('user_id', id).eq('source', 'cronometer'), () => settle({ del: ids }));
       },
       setPlan: (plan, phase) => {
         if (!stateRef.current.profile) return;
@@ -435,7 +512,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         try {
           const server = await pull(userId);
           if (!server) return false;
-          setState({ ...server, theme: stateRef.current.theme });
+          const local = stateRef.current;
+          const merged = { ...mergePending(server, local), theme: local.theme, device: local.device, owner: userId };
+          setState(merged);
+          const left = await flushPending(userId, merged);
+          setState((s) => ({ ...s, pending: left }));
           setSyncError(null);
           return true;
         } catch (e) {
@@ -466,7 +547,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           const d = s.days[k] ?? { entries: [] };
           return { ...s, profile: s.profile && { ...s.profile, weightLb: w }, days: { ...s.days, [k]: { ...d, weightLb: w } } };
         });
-        remote((id) => supabase!.from('weigh_ins').upsert({ user_id: id, day: k, weight_lb: w }));
+        mark({ weights: [k] });
+        remote((id) => supabase!.from('weigh_ins').upsert({ user_id: id, day: k, weight_lb: w }), () => settle({ weights: [k] }));
         remote((id) => supabase!.from('profiles').update({ weight_lb: w }).eq('user_id', id));
       },
       applyBurn: (kcal) => {
@@ -478,7 +560,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       },
     };
     return api;
-  }, [state, session, syncError, remote, setLists]);
+  }, [state, session, syncError, remote, setLists, mark, settle]);
 
   return <Ctx.Provider value={store}>{children}</Ctx.Provider>;
 }
