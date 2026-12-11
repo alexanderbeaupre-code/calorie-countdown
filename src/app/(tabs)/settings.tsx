@@ -11,6 +11,7 @@ import { supabase } from '@/lib/supabase';
 import { Button, Segmented } from '@/ui/Button';
 import { CronometerImport } from '@/ui/CronometerImport';
 import { DateField } from '@/ui/DateField';
+import { unlockNote } from '@/core/burn';
 import { TrendExplainer } from '@/ui/TrendExplainer';
 import { C, F, fmt, hov, s, useThemeMode } from '@/ui/theme';
 
@@ -356,7 +357,7 @@ function BurnSection() {
             <Text style={s.dim}>
               {ready && m
                 ? `calories a day, from your last 28 days (${m.logged} days logged, ${m.weighIns} weigh-ins).`
-                : `Unlocks after a week of weighing in, at least 5 of the last 7 days. ${m ? `So far: ${m.week} of the last 7 days.` : 'No weigh-ins yet.'} Using the formula until then.`}
+                : `${unlockNote(burn)} Using the formula until then.`}
             </Text>
             <TrendExplainer />
           </>

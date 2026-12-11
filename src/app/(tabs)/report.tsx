@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { maintenanceOver, burnSeries, type BurnModel } from '@/core/burn';
+import { maintenanceOver, burnSeries, unlockNote, type BurnModel } from '@/core/burn';
 import {
   addDays, allMeals, dailyBurn, dayGrade, eaten, endOfDayAssumed, endOfDayLogged, exercised, formulaBurn, hasFood, KCAL_PER_LB,
   mealLabel, mealOf, netVsBurn, parseKey, todayClock, todayKey, trendWeights, type DayLog, type Meal, type Profile,
@@ -356,9 +356,10 @@ function RangeReport({ range, todayK, openDay }: { range: Exclude<Range, 'day'>;
 
   const mo = maintenanceOver(days, trend, start, end);
   const series = burnSeries(days, p, end);
-  const pts = Object.keys(series).filter((k) => k >= start && k <= end).sort().map((k) => ({ k, v: series[k].burn }));
+  const pts = Object.keys(series).filter((k) => k >= start && k <= end && series[k].ready).sort().map((k) => ({ k, v: series[k].burn }));
   const formula = formulaBurn(p);
-  const enough = mo.burn != null && mo.logged >= 7 && mo.weighIns >= 4;
+  const locked = !burn?.unlocked;
+  const enough = !locked && mo.burn != null && mo.logged >= 7 && mo.weighIns >= 4;
   const goodData = mo.logged >= mo.span * 0.8 && mo.weighIns >= mo.span * 0.5;
 
   const entries = ate.flatMap((r) => r.d?.entries ?? []);
@@ -390,7 +391,7 @@ function RangeReport({ range, todayK, openDay }: { range: Exclude<Range, 'day'>;
         <Sum value={LA ? fmt(avg(ate, (r) => r.eaten)) : '—'} label="eaten a logged day" />
         <Sum value={LA ? fmt(avg(ate, (r) => r.ex)) : '—'} label="exercise a logged day" />
         <Sum value={String(rows.filter((r) => r.d?.weightLb).length)} label="weigh-ins" />
-        <Sum value={wChange != null ? `${wChange <= 0 ? '−' : '+'}${Math.abs(wChange).toFixed(1)} lb` : '—'} label="trend weight change" />
+        <Sum value={locked ? 'locked' : wChange != null ? `${wChange <= 0 ? '−' : '+'}${Math.abs(wChange).toFixed(1)} lb` : '—'} label={locked ? 'trend weight (after 2 weeks)' : 'trend weight change'} />
       </View>
 
       <View style={[s.card, { marginTop: 12 }]}>
@@ -420,14 +421,16 @@ function RangeReport({ range, todayK, openDay }: { range: Exclude<Range, 'day'>;
               You ate {fmt(mo.intake)} a day on logged days (after logged exercise), and your trend weight {mo.lostLb >= 0 ? 'fell' : 'rose'} {Math.abs(mo.lostLb).toFixed(1)} lb, which is {fmt(Math.abs(mo.deficit))} a day {mo.deficit >= 0 ? 'under' : 'over'} what you burned. So your body burned about {fmt(mo.burn)} a day: {fmt(Math.abs(mo.burn - formula))} {mo.burn < formula ? 'less' : 'more'} than the formula says.
             </Text>
           </>
+        ) : locked ? (
+          <Text style={s.body}>{unlockNote(burn)} Until then the app uses the formula, {fmt(formula)} a day.</Text>
         ) : (
           <Text style={s.body}>Not enough data in this range yet.</Text>
         )}
-        <Text style={[s.dim, { color: goodData ? C.dim : C.orange }]}>
+        {!locked && <Text style={[s.dim, { color: goodData ? C.dim : C.orange }]}>
           Based on {mo.logged} of {mo.span} days logged and {mo.weighIns} weigh-ins.{' '}
           {mo.logged < mo.span * 0.8 ? 'Log more days for a sharper number: missed days and snacks make it look higher than it is.' : mo.weighIns < mo.span * 0.5 ? 'Weigh in most mornings for a sharper number.' : 'Good data.'}
-        </Text>
-        {pts.length > 1 && (
+        </Text>}
+        {!locked && pts.length > 1 && (
           <>
             <Text style={[s.dim, { color: C.ink, fontWeight: '700', marginTop: 6 }]}>Measured burn over this period</Text>
             <Text style={s.dim}>Green is your measured burn, day by day. The dashed line is the formula.</Text>
