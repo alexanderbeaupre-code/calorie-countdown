@@ -10,6 +10,8 @@ import { useStore } from '@/data/store';
 import { Button } from './Button';
 import { Notice } from './Notice';
 import { Grip, useDrag } from './DragSort';
+import Svg, { Circle, Path } from 'react-native-svg';
+
 import { C, fmt, hov, s } from './theme';
 
 
@@ -23,12 +25,25 @@ export function withTime(at: number, t: string): number | null {
   return d.getTime();
 }
 
-/** A tiny mark by an item's time: a clock when it's the time it was logged, a pencil when you changed it. */
+/** A mark by an item's time: a clock when it's the time it was logged, a person when you set it yourself. */
 export function TimeMark({ set }: { set: boolean }) {
+  const c = C.dim;
   return (
-    <Text style={{ color: C.ink, fontSize: 15, opacity: 0.75 }} accessibilityLabel={set ? 'time set by you' : 'time it was logged'}>
-      {set ? '✎' : '◷'}
-    </Text>
+    <View accessible accessibilityLabel={set ? 'time set by you' : 'time it was logged'}>
+      <Svg width={18} height={18} viewBox="0 0 24 24" fill="none" stroke={c} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
+        {set ? (
+          <>
+            <Circle cx={12} cy={8} r={4} />
+            <Path d="M4 21 c0 -4.4 3.6 -7 8 -7 s8 2.6 8 7" />
+          </>
+        ) : (
+          <>
+            <Circle cx={12} cy={12} r={9} />
+            <Path d="M12 7 V12 L15.5 14" />
+          </>
+        )}
+      </Svg>
+    </View>
   );
 }
 
