@@ -158,7 +158,7 @@ export function BankLine() {
   if (!f || Math.round(f.c.bank) === 0) return null;
   const b = f.c.bank;
   return (
-    <Text style={{ color: b > 0 ? C.glow : C.ink, fontWeight: '700', fontSize: 15, textAlign: 'center' }}>
+    <Text style={{ color: b > 0 ? C.glow : C.coral, fontWeight: '700', fontSize: 15, textAlign: 'center' }}>
       Banked {b > 0 ? '+' : '−'}{fmt(Math.abs(b))} <Text style={{ color: C.dim, fontWeight: '400' }}>· {b > 0 ? 'eat anytime' : 'over so far'}</Text>
     </Text>
   );
