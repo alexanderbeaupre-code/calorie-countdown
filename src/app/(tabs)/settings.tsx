@@ -8,6 +8,8 @@ import { mealPlanOf, NEW_MEAL_SLOT, planList, reorderTimes, type MealSlot, type 
 import { checkGoal, checkPhase, daysInclusive, impliedGoalDate, phaseKind, planTargets, type Phase, type PhaseKind, type Plan } from '@/core/plan';
 import { useStore } from '@/data/store';
 import { supabase } from '@/lib/supabase';
+import { DEFAULT_FLOW } from '@/core/mealplan';
+import { FlowChips } from '@/ui/Flow';
 import { Button, Segmented } from '@/ui/Button';
 import { Confirm } from '@/ui/Confirm';
 import { DragZone, Grip, useDrag } from '@/ui/DragSort';
@@ -560,7 +562,30 @@ function MealsSection() {
           </>
         )}
       </View>
+      <FlowDefaults />
     </>
+  );
+}
+
+/** Defaults for where calories go when a meal comes in under or over, and for workouts. Each row can still be changed on the day. */
+function FlowDefaults() {
+  const { rawProfile, setPrefs } = useStore();
+  const flow = { ...DEFAULT_FLOW, ...(rawProfile?.flow ?? {}) };
+  const rows: { key: keyof typeof flow; label: string; color: string }[] = [
+    { key: 'under', label: 'Ate less than a meal', color: C.coral },
+    { key: 'over', label: 'Ate more than a meal', color: C.coral },
+    { key: 'move', label: 'Workouts', color: C.glow },
+  ];
+  return (
+    <View style={[s.card, { gap: 8, marginTop: 12 }]}>
+      <Text style={s.dim}>Where the difference goes: the next meal, spread over the meals ahead, or banked to eat anytime. You can change it on any meal or workout.</Text>
+      {rows.map((r) => (
+        <View key={r.key} style={[s.row, { justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }]}>
+          <Text style={[s.body, { flex: 1, minWidth: 140 }]}>{r.label}</Text>
+          <FlowChips value={flow[r.key]} color={r.color} label={r.label} onPick={(h) => setPrefs({ flow: { ...flow, [r.key]: h } })} />
+        </View>
+      ))}
+    </View>
   );
 }
 

@@ -108,9 +108,9 @@ test('simple clock: logging closes a meal, leftovers and workouts grow the next 
   ] };
   const c = mealClock(DEFAULT_PLAN, p, d, new Date(2026, 11, 11, 14, 0));
   assert.equal(c.next?.key, 'snack');
-  // breakfast's 100 leftover: 100 × 200/850 ≈ 24 to snack; the run is bonus, eaten whenever
-  assert.equal(Math.round(c.size), 224);
-  assert.equal(c.bonus, 170);
+  // default flow: breakfast's 100 leftover goes to the next open meal (snack); the run goes to the bank
+  assert.equal(Math.round(c.size), 300);
+  assert.equal(c.bank, 170);
   assert.equal(c.due, false);
   assert.ok(c.toGo > 0 && c.toGo < c.size);
   // at 3:30 it's snack time and nothing is left to build
@@ -137,39 +137,47 @@ test('reordering meals trades their time slots; a day order only applies to its 
   assert.equal(mealPlanOf(p).snack.at, DEFAULT_PLAN.snack.at);
 });
 
-test('bonus: a meal that runs over spends workout calories first', async () => {
-  const { mealClock, DEFAULT_PLAN } = await import('../src/core/mealplan.ts');
-  const p = { weightLb: 200, goalLb: 180, heightIn: 70, age: 35, sex: 'm' as const, activity: 1.375, deficitTarget: 0, burnOverride: 1800, dayStartHour: 0 };
-  const at = (h: number) => new Date(2026, 11, 11, h, 0).getTime();
-  const d = { entries: [
-    { id: 'b', kind: 'food' as const, kcal: 400, label: 'Eggs', at: at(8), meal: 'breakfast' },
-    { id: 'r', kind: 'exercise' as const, kcal: 300, label: 'Run', at: at(9) },
-    { id: 'l', kind: 'food' as const, kcal: 750, label: 'Burger', at: at(12), meal: 'lunch' },
-  ] };
-  const c = mealClock(DEFAULT_PLAN, p, d, new Date(2026, 11, 11, 14, 0));
-  // lunch ran 200 over its 550: the run covers it, 100 bonus left, snack unchanged
-  assert.equal(c.bonus, 100);
-  assert.equal(Math.round(c.size), 200);
-});
-
-test('settle in order: leftovers and overages net out before the workout bonus is touched', async () => {
+test('each meal settles on its own choice: next, spread, or bank (the bank can go below zero)', async () => {
   const { mealClock } = await import('../src/core/mealplan.ts');
   const plan = { breakfast: { at: 480, kcal: 330 }, lunch: { at: 750, kcal: 460 }, snack: { at: 930, kcal: 160 }, dinner: { at: 1110, kcal: 540 } };
-  const p = { weightLb: 166, goalLb: 150, heightIn: 67, age: 37, sex: 'm' as const, activity: 1.375, deficitTarget: 500, burnOverride: 2000, dayStartHour: 0 };
+  const p = { weightLb: 166, goalLb: 150, heightIn: 67, age: 37, sex: 'm' as const, activity: 1.375, deficitTarget: 0, burnOverride: 2400, dayStartHour: 0 };
   const at = (h: number) => new Date(2026, 11, 11, h, 0).getTime();
   const d = { entries: [
-    { id: 'b', kind: 'food' as const, kcal: 122, label: 'b', at: at(8), meal: 'breakfast' },
-    { id: 'r', kind: 'exercise' as const, kcal: 346, label: 'run', at: at(10) },
-    { id: 'l', kind: 'food' as const, kcal: 722, label: 'l', at: at(12), meal: 'lunch' },
-    { id: 's', kind: 'food' as const, kcal: 175, label: 's', at: at(15), meal: 'snack' },
+    { id: 'b', kind: 'food' as const, kcal: 130, label: 'b', at: at(8), meal: 'breakfast' },
+    { id: 'r', kind: 'exercise' as const, kcal: 300, label: 'run', at: at(10) },
+    { id: 'l', kind: 'food' as const, kcal: 760, label: 'l', at: at(12), meal: 'lunch' },
   ] };
-  const c = mealClock(plan as never, p, d, new Date(2026, 11, 11, 17, 0));
-  // 208 under − 277 over = 69 net over, paid from the 346 bonus: Earned 277, dinner as planned
-  assert.equal(c.bonus, 277);
-  assert.equal(Math.round(c.size), 540);
+  const now = new Date(2026, 11, 11, 14, 0);
+  const day = '2026-12-11';
+  // defaults: breakfast 200 under → next (lunch, already logged, so snack); lunch 300 over → spread over snack + dinner by size; run → bank
+  const c = mealClock(plan as never, p, d, now);
+  const b = c.meals.find((m) => m.key === 'breakfast')!;
+  assert.equal(b.how, 'next');
+  assert.equal(Math.round(b.diff), 200);
+  assert.equal(c.meals.find((m) => m.key === 'lunch')!.how, 'spread');
+  // snack 160 + 200 = 360; then −300 spread over 360 + 540 by size: snack 360 − 120 = 240, dinner 540 − 180 = 360
+  assert.equal(Math.round(c.size), 240);
+  assert.equal(Math.round(c.meals.find((m) => m.key === 'dinner')!.kcal), 360);
+  assert.equal(c.bank, 300);
+  // tap Bank on lunch's overage: paid from the run, meals stay
+  const c2 = mealClock(plan as never, p, d, now, { use: { day, items: { lunch: 'bank' } } });
+  assert.equal(c2.bank, 0);
+  assert.equal(Math.round(c2.size), 360);
+  assert.equal(Math.round(c2.meals.find((m) => m.key === 'dinner')!.kcal), 540);
+  // bank lunch's overage and send the run to the next meal: the bank goes below zero
+  const c3 = mealClock(plan as never, p, d, now, { use: { day, items: { lunch: 'bank', r: 'next' } } });
+  assert.equal(c3.bank, -300);
+  assert.equal(Math.round(c3.size), 660);
+  // spread a workout over the meals ahead by size: 300 × 360/900 = 120 to snack
+  const c4 = mealClock(plan as never, p, d, now, { use: { day, items: { lunch: 'bank', r: 'spread' } } });
+  assert.equal(Math.round(c4.size), 480);
+  // another day's choices do nothing
+  assert.equal(mealClock(plan as never, p, d, now, { use: { day: '2026-12-10', items: { lunch: 'bank' } } }).bank, 300);
+  // Settings defaults apply
+  assert.equal(mealClock(plan as never, p, d, now, { flow: { under: 'bank', over: 'bank', move: 'bank' } }).bank, 200);
 });
 
-test('nothing skips on its own; you pick where a skipped meal goes', async () => {
+test('nothing skips on its own; a skipped meal follows its row like a leftover', async () => {
   const { mealClock } = await import('../src/core/mealplan.ts');
   const plan = { breakfast: { at: 480, kcal: 300 }, lunch: { at: 750, kcal: 500 }, snack: { at: 930, kcal: 200 }, dinner: { at: 1110, kcal: 600 } };
   const p = { weightLb: 166, goalLb: 150, heightIn: 67, age: 37, sex: 'm' as const, activity: 1.375, deficitTarget: 0, burnOverride: 1600, dayStartHour: 0 };
@@ -179,36 +187,16 @@ test('nothing skips on its own; you pick where a skipped meal goes', async () =>
   assert.deepEqual(c.pending.map((m) => m.key), ['lunch']);
   assert.equal(c.next?.key, 'snack');
   assert.equal(Math.round(c.size), 200); // lunch's 500 is held for lunch
-  const sk = (how: 'spread' | 'next' | 'bank') => mealClock(plan as never, p, d, now, { day: '2026-12-11', items: [{ key: 'lunch', how }] });
+  const skipped = { day: '2026-12-11', items: [{ key: 'lunch', how: 'next' as const }] };
+  const sk = (how: 'spread' | 'next' | 'bank') => mealClock(plan as never, p, d, now, { skipped, use: { day: '2026-12-11', items: { lunch: how } } });
   assert.equal(Math.round(sk('next').size), 700);
-  assert.equal(Math.round(sk('spread').size), 450);
-  assert.equal(Math.round(sk('spread').meals.find((m) => m.key === 'dinner')!.kcal), 850);
-  assert.equal(sk('bank').bonus, 500);
+  // spread by size: 500 × 200/800 = 125 to snack, 375 to dinner
+  assert.equal(Math.round(sk('spread').size), 325);
+  assert.equal(Math.round(sk('spread').meals.find((m) => m.key === 'dinner')!.kcal), 975);
+  assert.equal(sk('bank').bank, 500);
   assert.equal(sk('bank').pending.length, 0);
   // a skip set on another day does nothing
-  assert.equal(mealClock(plan as never, p, d, now, { day: '2026-12-10', items: [{ key: 'lunch', how: 'bank' }] }).pending.length, 1);
-});
-
-test('workout calories go where you choose: eat anytime, the next meal, or spread', async () => {
-  const { mealClock } = await import('../src/core/mealplan.ts');
-  const plan = { breakfast: { at: 480, kcal: 300 }, lunch: { at: 750, kcal: 500 }, snack: { at: 930, kcal: 200 }, dinner: { at: 1110, kcal: 600 } };
-  const p = { weightLb: 166, goalLb: 150, heightIn: 67, age: 37, sex: 'm' as const, activity: 1.375, deficitTarget: 0, burnOverride: 1600, dayStartHour: 0 };
-  const at = (h: number) => new Date(2026, 11, 11, h).getTime();
-  const d = { entries: [
-    { id: 'b', kind: 'food' as const, kcal: 300, label: 'b', at: at(8), meal: 'breakfast' },
-    { id: 'l', kind: 'food' as const, kcal: 500, label: 'l', at: at(12), meal: 'lunch' },
-    { id: 'r', kind: 'exercise' as const, kcal: 300, label: 'Run', at: at(13) },
-  ] };
-  const now = new Date(2026, 11, 11, 14, 0);
-  const use = (how: 'spread' | 'next' | 'bank') => mealClock(plan as never, p, d, now, null, { day: '2026-12-11', how });
-  assert.equal(mealClock(plan as never, p, d, now).bonus, 300); // default: eat anytime
-  assert.equal(use('next').bonus, 0);
-  assert.equal(use('next').workout, 300);
-  assert.equal(Math.round(use('next').size), 500);
-  assert.equal(Math.round(use('spread').size), 350);
-  assert.equal(Math.round(use('spread').meals.find((m) => m.key === 'dinner')!.kcal), 750);
-  // another day's choice does nothing
-  assert.equal(mealClock(plan as never, p, d, now, null, { day: '2026-12-10', how: 'next' }).bonus, 300);
+  assert.equal(mealClock(plan as never, p, d, now, { skipped: { day: '2026-12-10', items: [{ key: 'lunch', how: 'bank' }] } }).pending.length, 1);
 });
 
 test('food logged ahead of time sets its meal size without counting as eaten', async () => {
@@ -221,7 +209,7 @@ test('food logged ahead of time sets its meal size without counting as eaten', a
     entries: [{ id: 'b', kind: 'food' as const, kcal: 300, label: 'b', at: at(8), meal: 'breakfast' }],
     planned: [{ id: 'p', kind: 'food' as const, kcal: 800, label: 'Steak', at: at(18), meal: 'dinner', planned: true }],
   };
-  const c = mealClock(plan as never, p, d, new Date(2026, 11, 11, 10, 0), null, null);
+  const c = mealClock(plan as never, p, d, new Date(2026, 11, 11, 10, 0), { skipped: null, use: null });
   assert.equal(eaten(d), 300);
   assert.equal(Math.round(c.meals.find((m) => m.key === 'dinner')!.kcal), 800);
   // the 200 extra comes out of lunch and snack by size: 500 → 357, 200 → 143

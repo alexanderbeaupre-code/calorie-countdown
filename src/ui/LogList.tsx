@@ -10,6 +10,7 @@ import { useStore } from '@/data/store';
 import { Button } from './Button';
 import { Notice } from './Notice';
 import { Grip, useDrag } from './DragSort';
+import { WorkoutFlow } from './Flow';
 import Svg, { Circle, Path } from 'react-native-svg';
 
 import { C, fmt, hov, s } from './theme';
@@ -186,6 +187,7 @@ export function EntryRow({ day, entry, card, inset }: { day: string; entry: Entr
         { label: 'Remove', onPress: () => removeEntry(day, entry.id) },
       ]}
       below={<>
+        {!food && <WorkoutFlow id={entry.id} label={entry.label || 'Workout'} />}
         {editOpen && <View style={{ padding: inset ? 8 : 0 }}><EntryEditor day={day} entry={entry} onDone={() => setEditOpen(false)} /></View>}
         {!!note && <View style={{ paddingHorizontal: inset ? 12 : 0, paddingBottom: 6 }}><Notice text={note} color={C.dim} onClear={() => setNote('')} /></View>}
       </>}

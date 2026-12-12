@@ -25,6 +25,7 @@ import { FoodSearch } from '@/ui/FoodSearch';
 import { BLOCK, EntryRow, StarButton } from '@/ui/LogList';
 import { SoupIcon } from '@/ui/SoupIcon';
 import { PlannedRows } from '@/ui/Planned';
+import { MealSummary } from '@/ui/Flow';
 import { Notice } from '@/ui/Notice';
 import { WentWild } from '@/ui/WentWild';
 import { WILD } from '@/core/wild';
@@ -57,7 +58,6 @@ function DayLogCards({ day }: { day: string }) {
   const planAt = mealPlanOf(rawProfile, meals, day);
   const nowMin = new Date().getHours() * 60 + new Date().getMinutes();
   const planMode = (k: string) => (ahead ? 'only' as const : day === todayK && (planAt[k]?.at ?? -1) > nowMin ? 'can' as const : undefined);
-  const skips = rawProfile?.skipped?.day === day ? rawProfile.skipped.items : [];
   const [open, setOpen] = useState<string | null>(null);
   const [saved, setSaved] = useState<{ key: string; msg: string } | null>(null);
   // a recipe holding exactly this meal's foods, so the star shows filled and a second tap undoes it
@@ -118,14 +118,6 @@ function DayLogCards({ day }: { day: string }) {
                 <Text style={{ fontFamily: F.digits, fontSize: 17, color: C.ink }}>{g.title}</Text>
                 <View style={[s.row, { gap: 10 }]}>
                   {g.items.length > 0 && <Text style={{ fontFamily: F.digits, fontSize: 16, color: g.color }}>{g.sign}{fmt(total)}</Text>}
-                  {g.items.length === 0 && skips.some((x) => x.key === g.key) && (
-                    <View style={[s.row, { gap: 6 }]}>
-                      <Text style={[s.dim, { fontSize: 14 }]}>Skipped ·</Text>
-                      <Pressable onPress={() => setPrefs({ skipped: { day, items: skips.filter((x) => x.key !== g.key) } })} accessibilityRole="button" accessibilityLabel={`Undo skipping ${g.title}`} hitSlop={8}>
-                        {(st) => <Text style={{ color: hov(st) ? C.ink : C.dim, fontSize: 14, fontWeight: '600', textDecorationLine: 'underline' }}>Undo</Text>}
-                      </Pressable>
-                    </View>
-                  )}
                   {g.key !== 'exercise' && g.key !== WILD && g.items.length > 0 && (() => {
                     const r = recipeFor(g.items);
                     return <StarButton on={!!r} icon={<SoupIcon on={!!r} />} label={r ? `Remove ${g.title} recipe` : `Save ${g.title} as a recipe`}
@@ -150,6 +142,7 @@ function DayLogCards({ day }: { day: string }) {
                   {g.items.map((e) => <EntryRow key={e.id} day={day} entry={e} card={g.key} inset />)}
                 </View>
               )}
+              {day === todayK && g.key !== 'exercise' && g.key !== WILD && <MealSummary meal={g.key as Meal} />}
             </View>
           </View>
         );

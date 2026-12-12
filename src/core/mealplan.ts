@@ -191,30 +191,41 @@ export function nextMeal(plan: MealPlan, p: Profile, d: DayLog | undefined, now:
 
 export type SkipHow = 'spread' | 'next' | 'bank';
 export type Skipped = { day: string; items: { key: string; how: SkipHow }[] } | null | undefined;
-export type WorkoutUse = { day: string; how: SkipHow } | null | undefined;
+
+/** Where a meal's leftover or overage, or a workout's calories, go: the next meal, spread over the meals ahead, or the bank. */
+export type Flow = { under: SkipHow; over: SkipHow; move: SkipHow };
+export const DEFAULT_FLOW: Flow = { under: 'next', over: 'spread', move: 'bank' };
+/** Today's choices that differ from the defaults, by meal key or workout entry id. */
+export type DayUse = { day: string; items: Record<string, SkipHow> } | null | undefined;
 
 /**
- * The Next meal clock. Each meal happens at its set time and is settled one of two ways: you log food to it
- * (settles at once), or you mark it skipped. Nothing skips on its own: a meal whose time has passed with
- * nothing logged stays `pending`, its calories set aside for it, until you log it or skip it.
- * A skipped meal's calories go where you chose: spread equally over the meals still ahead, onto the next
- * meal, or banked as bonus ("eat anytime"). Logged meals' leftovers and overages net out in order; only a
- * net overage spends bonus (workouts are bonus, earned the moment they're logged); the rest is shared over
- * the meals ahead by size. Workout calories can instead go onto the next meal or spread equally over the meals
- * ahead (`workoutUse`, today only). The clock counts down the calories still building until the next meal's time.
+ * The Next meal clock. Each meal happens at its set time and settles on its own: you log food to it (at once),
+ * or you mark it skipped. Nothing skips on its own: a meal whose time has passed with nothing logged stays
+ * `pending`, its calories held for it, until you log it or skip it.
+ * A settled meal's leftover (or its whole size, when skipped) or overage goes where its row says: onto the
+ * next meal, spread over the meals ahead by size, or into the bank ("eat anytime"; an overage set to Bank is
+ * paid from it, and the bank can go below zero). Each workout does the same. Defaults come from `p.flow`;
+ * today's taps are in `p.dayUse`. The clock counts down the calories still building until the next meal's time.
  */
-export function mealClock(plan: MealPlan, p: Profile, d: DayLog | undefined, now: Date, skipped: Skipped = p.skipped, workoutUse: WorkoutUse = p.workoutUse) {
+export function mealClock(plan: MealPlan, p: Profile, d: DayLog | undefined, now: Date, opts: { skipped?: Skipped; use?: DayUse; flow?: Flow } = {}) {
   const t = now.getTime();
   const day = todayKey(p, now);
+  const skipped = 'skipped' in opts ? opts.skipped : p.skipped;
+  const useRec = 'use' in opts ? opts.use : p.dayUse;
+  const flow = { ...DEFAULT_FLOW, ...(p.flow ?? {}), ...(opts.flow ?? {}) };
   const skips = skipped?.day === day ? skipped.items : [];
+  const chosen = useRec?.day === day ? useRec.items : {};
   const logged = mealTotals(d);
   const list = planList(plan).filter((m) => m.kcal > 0 || (logged[m.key] ?? 0) > 0);
   const base = list.map(({ key, label, at, kcal }) => {
     const lg = logged[key] ?? 0;
-    const how = lg > 0 ? undefined : skips.find((x) => x.key === key)?.how;
-    return { key, label, at, kcal, planned: kcal, t: atMinute(p, now, at), logged: lg, skipped: how, closed: lg > 0 || !!how, pending: false, prelogged: 0 };
+    const skip = lg > 0 ? undefined : skips.find((x) => x.key === key);
+    return {
+      key, label, at, kcal, planned: kcal, t: atMinute(p, now, at), logged: lg, skipped: !!skip, closed: lg > 0 || !!skip,
+      pending: false, prelogged: 0, diff: 0, how: undefined as SkipHow | undefined, chosen: false,
+    };
   });
-  // food logged ahead of time sets its meal's size; the difference moves to the other meals like a leftover
+  // food logged ahead of time sets its meal's size; the difference is shared over the other open meals by size
   let carry = 0;
   for (const e of d?.planned ?? []) {
     const m = base.find((x) => x.key === mealOf(e));
@@ -223,38 +234,38 @@ export function mealClock(plan: MealPlan, p: Profile, d: DayLog | undefined, now
   for (const m of base) if (m.prelogged > 0) { carry += m.kcal - m.prelogged; m.kcal = m.prelogged; }
   // a meal is pending once a later meal's time has come and it still has nothing logged and no skip
   base.forEach((m, i) => { m.pending = !m.closed && base.slice(i + 1).some((x) => t >= x.t); });
-  const ahead = (i: number) => base.slice(i + 1).filter((x) => !x.closed && !x.pending);
-  const moved = exercised(d);
-  const use = workoutUse?.day === day ? workoutUse.how : 'bank';
-  let bonus = moved;
+  const openAll = base.filter((m) => !m.closed && !m.pending);
+  const flex0 = openAll.some((m) => !m.prelogged) ? openAll.filter((m) => !m.prelogged) : openAll;
+  const flex0Kcal = flex0.reduce((a, m) => a + m.kcal, 0);
+  if (carry && flex0.length) for (const m of flex0) m.kcal = Math.max(0, m.kcal + (flex0Kcal > 0 ? (carry * m.kcal) / flex0Kcal : carry / flex0.length));
+
+  let bank = 0;
+  // send `amount` (negative = take away) to the meals in `rest`; what can't land goes to the bank
+  const send = (amount: number, how: SkipHow, rest: typeof base) => {
+    if (how === 'bank' || !rest.length) { bank += amount; return; }
+    const targets = how === 'next' ? [rest[0]] : rest;
+    const total = targets.reduce((a, m) => a + m.kcal, 0);
+    for (const m of targets) {
+      const share = total > 0 ? (amount * m.kcal) / total : amount / targets.length;
+      const nextKcal = m.kcal + share;
+      if (nextKcal < 0) { bank += nextKcal; m.kcal = 0; } else m.kcal = nextKcal;
+    }
+  };
   base.forEach((m, i) => {
     if (!m.closed) return;
-    if (m.skipped) {
-      const amount = m.kcal;
-      m.kcal = 0;
-      const rest = ahead(i);
-      if (m.skipped === 'bank' || !rest.length) bonus += amount;
-      else if (m.skipped === 'next') rest[0].kcal += amount;
-      else rest.forEach((x) => { x.kcal += amount / rest.length; });
-      return;
-    }
-    carry += m.kcal - m.logged;
+    const diff = m.kcal - m.logged; // + under, − over (a skipped meal is all under)
+    const pick = chosen[m.key] ?? skips.find((x) => x.key === m.key && m.skipped)?.how;
+    m.how = pick ?? (diff >= 0 ? flow.under : flow.over);
+    m.chosen = !!chosen[m.key];
+    m.diff = diff;
     m.kcal = m.logged;
+    if (Math.abs(diff) >= 0.5) send(diff, m.how, base.slice(i + 1).filter((x) => !x.closed && !x.pending));
   });
-  if (carry < 0) { const take = Math.min(bonus, -carry); bonus -= take; carry += take; }
+  // each workout goes where its row says (the bank by default)
   const open = base.filter((m) => !m.closed && !m.pending);
-  // meals with food planned keep that size; the rest absorb the difference (all open meals if every one is planned)
-  const flex = open.some((m) => !m.prelogged) ? open.filter((m) => !m.prelogged) : open;
-  const flexKcal = flex.reduce((a, m) => a + m.kcal, 0);
-  if (carry && flex.length) for (const m of flex) m.kcal = Math.max(0, m.kcal + (flexKcal > 0 ? (carry * m.kcal) / flexKcal : carry / flex.length));
-  // workout calories you chose to put into meals: what's left of them after covering overages leaves the bonus
-  let workout = 0;
-  if (use !== 'bank' && open.length && bonus > 0) {
-    workout = Math.min(bonus, moved);
-    bonus -= workout;
-    if (use === 'next') open[0].kcal += workout;
-    else for (const m of open) m.kcal += workout / open.length;
-  }
+  const workouts = (d?.entries ?? []).filter((e) => e.kind === 'exercise').map((e) => ({ id: e.id, kcal: e.kcal, how: chosen[e.id] ?? flow.move }));
+  for (const w of workouts) send(w.kcal, w.how, open);
+  const moved = exercised(d);
   const meals = base;
   const left = dailyEatTarget(p) + moved - eaten(d);
   const next = open[0] ?? null;
@@ -268,8 +279,7 @@ export function mealClock(plan: MealPlan, p: Profile, d: DayLog | undefined, now
   const size = next ? Math.max(0, Math.min(next.kcal, left)) : 0;
   const toGo = next ? size * (1 - frac) : 0;
   return {
-    meals, next, size, bonus: Math.max(0, Math.round(Math.min(bonus, left))), toGo, frac, due: !!next && t >= next.t, left,
-    workout: Math.round(workout), workoutHow: use, moved,
+    meals, next, size, bank: Math.round(Math.min(bank, Math.max(0, left))), toGo, frac, due: !!next && t >= next.t, left, workouts, flow,
     pending: meals.filter((m) => m.pending), skipped: meals.filter((m) => m.skipped),
   };
 }
