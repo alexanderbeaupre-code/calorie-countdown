@@ -120,9 +120,6 @@ export function MealSummary({ meal }: { meal: Meal }) {
     const target = m.logged + m.diff; // the meal's size when it settled
     text = `Ate ${fmt(m.logged)} of ${fmt(target)} · ${Math.abs(m.diff) < 1 ? 'on plan' : `${fmt(Math.abs(m.diff))} ${m.diff > 0 ? 'under' : 'over'}`}`;
   }
-  // where the size came from, when something was carried in: "460 + 145 from breakfast"
-  const adds = Object.entries(m.adds).filter(([, v]) => Math.abs(v) >= 1);
-  const why = m.closed && !m.skipped && adds.length ? `${fmt(m.planned)} ${adds.map(([k, v]) => `${v > 0 ? '+' : '−'} ${fmt(Math.abs(v))} from ${k}`).join(' ')}` : null;
   if (!text && !due) return null;
   // an overage sent to Next that empties later meals: offer to skip them today
   const gone = m.diff < -0.5 && m.how === 'next' ? f.c.meals.filter((x) => m.emptied.includes(x.key) && !x.closed) : [];
@@ -141,7 +138,6 @@ export function MealSummary({ meal }: { meal: Meal }) {
             {m.skipped && link('Undo', () => f.unskip(meal), `Undo skipping ${m.label}`)}
           </View>
           {Math.abs(m.diff) >= 1 && m.how && <FlowChips value={m.how} onPick={(h) => f.choose(meal, h)} color={C.coral} label={`${m.label} ${m.diff > 0 ? 'leftover' : 'overage'}`} />}
-          {why && <Text style={[s.dim, { width: '100%', fontSize: 12, fontVariant: ['tabular-nums'] }]}>{why}</Text>}
           {gone.length > 0 && (
             <View style={[s.row, { width: '100%', gap: 8 }]}>
               <Text style={s.dim}>Empties {names}</Text>
