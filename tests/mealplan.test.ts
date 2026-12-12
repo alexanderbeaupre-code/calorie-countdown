@@ -216,3 +216,48 @@ test('food logged ahead of time sets its meal size without counting as eaten', a
   assert.equal(Math.round(c.size), 357);
   assert.equal(Math.round(c.meals.find((m) => m.key === 'snack')!.kcal), 143);
 });
+
+test('Next rolls an overage forward past a meal it empties; day meals have no size', async () => {
+  const { mealClock, mealPlanOf, mealPills } = await import('../src/core/mealplan.ts');
+  const plan = { breakfast: { at: 480, kcal: 330 }, lunch: { at: 750, kcal: 460 }, snack: { at: 960, kcal: 160 }, dinner: { at: 1110, kcal: 540 } };
+  const p = { weightLb: 166, goalLb: 150, heightIn: 67, age: 37, sex: 'm' as const, activity: 1.375, deficitTarget: 0, burnOverride: 2400, dayStartHour: 0 };
+  const at = (h: number) => new Date(2026, 11, 12, h, 0).getTime();
+  const d = { entries: [
+    { id: 'b', kind: 'food' as const, kcal: 330, label: 'b', at: at(8), meal: 'breakfast' },
+    { id: 'l', kind: 'food' as const, kcal: 900, label: 'l', at: at(12), meal: 'lunch' },
+  ] };
+  const c = mealClock(plan as never, p, d, new Date(2026, 11, 12, 13, 0), { use: { day: '2026-12-12', items: { lunch: 'next' } } });
+  const lunch = c.meals.find((m) => m.key === 'lunch')!;
+  assert.deepEqual(lunch.emptied, ['snack']);
+  // 440 over: snack's 160, then 280 from dinner; the clock skips the empty snack
+  assert.equal(c.next?.key, 'dinner');
+  assert.equal(Math.round(c.size), 260);
+  assert.equal(c.bank, 0);
+  // a meal added for one day shows as a pill with no planned size
+  const dp = mealPlanOf({ mealPlan: plan, dayMeals: { day: '2026-12-12', items: [{ key: 'late-snack', label: 'Late snack', at: 1320 }] } }, [], '2026-12-12');
+  assert.equal(dp['late-snack'].kcal, 0);
+  assert.ok(mealPills(dp).some((m) => m.key === 'late-snack'));
+  assert.ok(!mealPills(dp, {}, ['snack']).some((m) => m.key === 'snack'));
+  assert.ok(!mealPlanOf({ mealPlan: plan, dayMeals: { day: '2026-12-11', items: [{ key: 'x', label: 'X', at: 1 }] } }, [], '2026-12-12').x);
+});
+
+test('the overflow default settles an overage bigger than the next meal', async () => {
+  const { mealClock } = await import('../src/core/mealplan.ts');
+  const plan = { breakfast: { at: 480, kcal: 330 }, lunch: { at: 750, kcal: 460 }, snack: { at: 960, kcal: 160 }, dinner: { at: 1110, kcal: 540 } };
+  const p = { weightLb: 166, goalLb: 150, heightIn: 67, age: 37, sex: 'm' as const, activity: 1.375, deficitTarget: 0, burnOverride: 2400, dayStartHour: 0 };
+  const at = (h: number) => new Date(2026, 11, 12, h, 0).getTime();
+  const d = { entries: [
+    { id: 'b', kind: 'food' as const, kcal: 330, label: 'b', at: at(8), meal: 'breakfast' },
+    { id: 'l', kind: 'food' as const, kcal: 900, label: 'l', at: at(12), meal: 'lunch' },
+  ] };
+  const now = new Date(2026, 11, 12, 13, 0);
+  const flow = (overflow: 'ask' | 'bank' | 'spread') => ({ under: 'next' as const, over: 'next' as const, move: 'bank' as const, overflow });
+  const ask = mealClock(plan as never, p, d, now, { flow: flow('ask'), use: null });
+  assert.deepEqual(ask.meals.find((m) => m.key === 'lunch')!.emptied, ['snack']);
+  const bank = mealClock(plan as never, p, d, now, { flow: flow('bank'), use: null });
+  assert.equal(bank.meals.find((m) => m.key === 'lunch')!.how, 'bank');
+  assert.equal(bank.next?.key, 'snack');
+  // a choice made for that meal wins over the default
+  const picked = mealClock(plan as never, p, d, now, { flow: flow('bank'), use: { day: '2026-12-12', items: { lunch: 'next' } } });
+  assert.equal(picked.next?.key, 'dinner');
+});

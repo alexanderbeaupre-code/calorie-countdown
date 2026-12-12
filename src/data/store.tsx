@@ -78,8 +78,8 @@ type ProfileRow = {
   prefs?: Prefs | null;
 };
 /** Settings kept in the profiles.prefs jsonb column. */
-type Prefs = Pick<Profile, 'burnMode' | 'manualBurn' | 'bodyFat' | 'mealPlan' | 'pastPhases' | 'closedMeals' | 'movePills' | 'bioPills' | 'notePills' | 'pills' | 'waitMeal' | 'wentWild' | 'missedAsked' | 'dayOrder' | 'skipped' | 'flow' | 'dayUse'>;
-const prefsOf = (p: Profile): Prefs => ({ burnMode: p.burnMode, manualBurn: p.manualBurn ?? null, bodyFat: p.bodyFat ?? null, mealPlan: p.mealPlan ?? null, pastPhases: p.pastPhases ?? [], closedMeals: p.closedMeals ?? null, movePills: p.movePills ?? [], bioPills: p.bioPills ?? [], notePills: p.notePills ?? [], pills: p.pills ?? null, waitMeal: p.waitMeal ?? null, wentWild: p.wentWild ?? true, missedAsked: p.missedAsked ?? null, dayOrder: p.dayOrder ?? null, skipped: p.skipped ?? null, flow: p.flow ?? null, dayUse: p.dayUse ?? null });
+type Prefs = Pick<Profile, 'burnMode' | 'manualBurn' | 'bodyFat' | 'mealPlan' | 'pastPhases' | 'closedMeals' | 'movePills' | 'bioPills' | 'notePills' | 'pills' | 'waitMeal' | 'wentWild' | 'missedAsked' | 'dayOrder' | 'skipped' | 'flow' | 'dayUse' | 'dayMeals'>;
+const prefsOf = (p: Profile): Prefs => ({ burnMode: p.burnMode, manualBurn: p.manualBurn ?? null, bodyFat: p.bodyFat ?? null, mealPlan: p.mealPlan ?? null, pastPhases: p.pastPhases ?? [], closedMeals: p.closedMeals ?? null, movePills: p.movePills ?? [], bioPills: p.bioPills ?? [], notePills: p.notePills ?? [], pills: p.pills ?? null, waitMeal: p.waitMeal ?? null, wentWild: p.wentWild ?? true, missedAsked: p.missedAsked ?? null, dayOrder: p.dayOrder ?? null, skipped: p.skipped ?? null, flow: p.flow ?? null, dayUse: p.dayUse ?? null, dayMeals: p.dayMeals ?? null });
 const toRow = (userId: string, p: Profile, mode: ClockMode): ProfileRow => ({
   user_id: userId, weight_lb: p.weightLb, goal_lb: p.goalLb, height_in: p.heightIn, age: p.age, sex: p.sex,
   activity: p.activity, deficit_target: p.deficitTarget, burn_override: p.burnOverride, clock_mode: mode,
@@ -107,6 +107,7 @@ const fromRow = (r: ProfileRow): Profile => ({
   skipped: r.prefs?.skipped && Array.isArray(r.prefs.skipped.items) ? r.prefs.skipped : null,
   flow: r.prefs?.flow && typeof r.prefs.flow.under === 'string' ? r.prefs.flow : null,
   dayUse: r.prefs?.dayUse && typeof r.prefs.dayUse.items === 'object' ? r.prefs.dayUse : null,
+  dayMeals: r.prefs?.dayMeals && Array.isArray(r.prefs.dayMeals.items) ? r.prefs.dayMeals : null,
 });
 
 const PAGE = 1000;
@@ -453,7 +454,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         const p: Profile = {
           ...draft,
           burnMode: cur?.burnMode ?? draft.burnMode, manualBurn: cur?.manualBurn ?? draft.manualBurn ?? null, mealPlan: cur?.mealPlan ?? draft.mealPlan ?? null,
-          pastPhases: cur?.pastPhases ?? draft.pastPhases ?? [], bodyFat: draft.bodyFat ?? null, closedMeals: cur?.closedMeals ?? null, movePills: cur?.movePills ?? [], bioPills: cur?.bioPills ?? [], notePills: cur?.notePills ?? [], pills: cur?.pills ?? null, waitMeal: cur?.waitMeal ?? null, wentWild: cur?.wentWild ?? true, missedAsked: cur?.missedAsked ?? null, dayOrder: cur?.dayOrder ?? null, skipped: cur?.skipped ?? null, flow: cur?.flow ?? null, dayUse: cur?.dayUse ?? null,
+          pastPhases: cur?.pastPhases ?? draft.pastPhases ?? [], bodyFat: draft.bodyFat ?? null, closedMeals: cur?.closedMeals ?? null, movePills: cur?.movePills ?? [], bioPills: cur?.bioPills ?? [], notePills: cur?.notePills ?? [], pills: cur?.pills ?? null, waitMeal: cur?.waitMeal ?? null, wentWild: cur?.wentWild ?? true, missedAsked: cur?.missedAsked ?? null, dayOrder: cur?.dayOrder ?? null, skipped: cur?.skipped ?? null, flow: cur?.flow ?? null, dayUse: cur?.dayUse ?? null, dayMeals: cur?.dayMeals ?? null,
         };
         setState((s) => {
           const d = s.days[k] ?? { entries: [] };

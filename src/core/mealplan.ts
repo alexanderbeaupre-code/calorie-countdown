@@ -8,7 +8,7 @@
 import { dailyBurn, dayStart, eaten, exercised, mealOf, mealTotals, todayKey, type DayLog, type MealDef, type Profile } from './clock.ts';
 
 export type PlanMeal = string; // breakfast, lunch, snack, dinner, or one of your own meals
-export type MealSlot = { at: number; kcal: number; label?: string }; // at = minutes after midnight
+export type MealSlot = { at: number; kcal: number; label?: string; today?: boolean }; // at = minutes after midnight; today = added on the Clock for one day
 export type MealPlan = Record<PlanMeal, MealSlot>;
 
 export const PLAN_MEALS: { key: PlanMeal; label: string }[] = [
@@ -28,10 +28,15 @@ export const DEFAULT_PLAN: MealPlan = {
 export const NEW_MEAL_SLOT: MealSlot = { at: 1260, kcal: 150 };
 
 /** The saved plan with defaults filled in, plus your own meals (`custom`) with their labels. */
-export function mealPlanOf(p: { mealPlan?: Partial<MealPlan> | null; dayOrder?: { day: string; keys: string[] } | null } | null | undefined, custom: MealDef[] = [], day?: string): MealPlan {
+export function mealPlanOf(
+  p: { mealPlan?: Partial<MealPlan> | null; dayOrder?: { day: string; keys: string[] } | null; dayMeals?: { day: string; items: { key: string; label: string; at: number }[] } | null } | null | undefined,
+  custom: MealDef[] = [], day?: string,
+): MealPlan {
   const out = {} as MealPlan;
   for (const { key, label } of PLAN_MEALS) out[key] = { ...DEFAULT_PLAN[key], ...(p?.mealPlan?.[key] ?? {}), label };
   for (const m of custom) if (!out[m.value]) out[m.value] = { ...NEW_MEAL_SLOT, ...(p?.mealPlan?.[m.value] ?? {}), label: m.label };
+  // meals added on the Clock for one day: no planned size, so what you eat there counts as over
+  if (day && p?.dayMeals?.day === day) for (const m of p.dayMeals.items) if (!out[m.key]) out[m.key] = { at: m.at, kcal: 0, label: m.label, today: true };
   return day && p?.dayOrder?.day === day ? reorderTimes(out, p.dayOrder.keys) : out;
 }
 
@@ -48,15 +53,15 @@ export function reorderTimes(plan: MealPlan, order: string[]): MealPlan {
 }
 
 /** The plan as a list in time order. */
-export function planList(plan: MealPlan): { key: PlanMeal; label: string; at: number; kcal: number }[] {
+export function planList(plan: MealPlan): { key: PlanMeal; label: string; at: number; kcal: number; today?: boolean }[] {
   return Object.entries(plan)
-    .map(([key, m]) => ({ key, label: m.label ?? PLAN_MEALS.find((x) => x.key === key)?.label ?? key, at: m.at, kcal: m.kcal }))
+    .map(([key, m]) => ({ key, label: m.label ?? PLAN_MEALS.find((x) => x.key === key)?.label ?? key, at: m.at, kcal: m.kcal, today: m.today }))
     .sort((a, b) => a.at - b.at);
 }
 
 /** The food pills: the plan's meals (skipped ones left out unless something is logged there), in time order. */
-export function mealPills(plan: MealPlan, logged: Record<string, number> = {}) {
-  return planList(plan).filter((m) => m.kcal > 0 || (logged[m.key] ?? 0) > 0);
+export function mealPills(plan: MealPlan, logged: Record<string, number> = {}, hidden: string[] = []) {
+  return planList(plan).filter((m) => (logged[m.key] ?? 0) > 0 || ((m.kcal > 0 || m.today) && !hidden.includes(m.key)));
 }
 
 /** The meal to log to at a time: the latest planned meal whose time is within the next hour, else the first. */
@@ -193,8 +198,10 @@ export type SkipHow = 'spread' | 'next' | 'bank';
 export type Skipped = { day: string; items: { key: string; how: SkipHow }[] } | null | undefined;
 
 /** Where a meal's leftover or overage, or a workout's calories, go: the next meal, spread over the meals ahead, or the bank. */
-export type Flow = { under: SkipHow; over: SkipHow; move: SkipHow };
-export const DEFAULT_FLOW: Flow = { under: 'next', over: 'spread', move: 'bank' };
+export type Flow = { under: SkipHow; over: SkipHow; move: SkipHow; overflow?: Overflow };
+/** When an overage set to Next would empty the next meal: ask, skip that meal (roll on), spread, or bank. */
+export type Overflow = 'ask' | 'skip' | 'spread' | 'bank';
+export const DEFAULT_FLOW: Flow = { under: 'next', over: 'spread', move: 'bank', overflow: 'ask' };
 /** Today's choices that differ from the defaults, by meal key or workout entry id. */
 export type DayUse = { day: string; items: Record<string, SkipHow> } | null | undefined;
 
@@ -216,13 +223,13 @@ export function mealClock(plan: MealPlan, p: Profile, d: DayLog | undefined, now
   const skips = skipped?.day === day ? skipped.items : [];
   const chosen = useRec?.day === day ? useRec.items : {};
   const logged = mealTotals(d);
-  const list = planList(plan).filter((m) => m.kcal > 0 || (logged[m.key] ?? 0) > 0);
+  const list = planList(plan).filter((m) => m.kcal > 0 || m.today || (logged[m.key] ?? 0) > 0);
   const base = list.map(({ key, label, at, kcal }) => {
     const lg = logged[key] ?? 0;
     const skip = lg > 0 ? undefined : skips.find((x) => x.key === key);
     return {
       key, label, at, kcal, planned: kcal, t: atMinute(p, now, at), logged: lg, skipped: !!skip, closed: lg > 0 || !!skip,
-      pending: false, prelogged: 0, diff: 0, how: undefined as SkipHow | undefined, chosen: false,
+      pending: false, prelogged: 0, diff: 0, how: undefined as SkipHow | undefined, chosen: false, emptied: [] as string[],
     };
   });
   // food logged ahead of time sets its meal's size; the difference is shared over the other open meals by size
@@ -241,28 +248,52 @@ export function mealClock(plan: MealPlan, p: Profile, d: DayLog | undefined, now
 
   let bank = 0;
   // send `amount` (negative = take away) to the meals in `rest`; what can't land goes to the bank
-  const send = (amount: number, how: SkipHow, rest: typeof base) => {
-    if (how === 'bank' || !rest.length) { bank += amount; return; }
-    const targets = how === 'next' ? [rest[0]] : rest;
-    const total = targets.reduce((a, m) => a + m.kcal, 0);
-    for (const m of targets) {
-      const share = total > 0 ? (amount * m.kcal) / total : amount / targets.length;
-      const nextKcal = m.kcal + share;
-      if (nextKcal < 0) { bank += nextKcal; m.kcal = 0; } else m.kcal = nextKcal;
+  // Next rolls forward: an overage empties the next meal, then takes from the one after, and so on.
+  // Returns the meals it emptied. What can't land anywhere goes to the bank.
+  const send = (amount: number, how: SkipHow, rest: typeof base): string[] => {
+    const emptied: string[] = [];
+    const live = rest.filter((m) => m.kcal > 0.5 || amount > 0);
+    if (how === 'bank' || !live.length) { bank += amount; return emptied; }
+    if (how === 'next') {
+      if (amount >= 0) { live[0].kcal += amount; return emptied; }
+      let a = amount;
+      for (const m of live) {
+        const take = Math.min(m.kcal, -a);
+        m.kcal -= take;
+        a += take;
+        if (m.kcal < 0.5) { m.kcal = 0; emptied.push(m.key); }
+        if (a > -0.5) break;
+      }
+      if (a < -0.5) bank += a;
+      return emptied;
     }
+    const total = live.reduce((x, m) => x + m.kcal, 0);
+    for (const m of live) {
+      const share = total > 0 ? (amount * m.kcal) / total : amount / live.length;
+      const nextKcal = m.kcal + share;
+      if (nextKcal < 0.5) { bank += Math.min(0, nextKcal); m.kcal = 0; emptied.push(m.key); } else m.kcal = nextKcal;
+    }
+    return emptied;
   };
-  base.forEach((m, i) => {
-    if (!m.closed) return;
+  // leftovers settle before overages, so an overage can use what a skipped or light meal passed on
+  const settle = (m: (typeof base)[number], i: number) => {
     const diff = m.kcal - m.logged; // + under, − over (a skipped meal is all under)
     const pick = chosen[m.key] ?? skips.find((x) => x.key === m.key && m.skipped)?.how;
     m.how = pick ?? (diff >= 0 ? flow.under : flow.over);
     m.chosen = !!chosen[m.key];
+    // an overage too big for the next meal follows the overflow default unless you chose for this meal
+    if (!pick && m.how === 'next' && diff < 0 && (flow.overflow === 'spread' || flow.overflow === 'bank')) {
+      const first = base.slice(i + 1).find((x) => !x.closed && !x.pending && x.kcal > 0.5);
+      if (first && first.kcal < -diff) m.how = flow.overflow;
+    }
     m.diff = diff;
     m.kcal = m.logged;
-    if (Math.abs(diff) >= 0.5) send(diff, m.how, base.slice(i + 1).filter((x) => !x.closed && !x.pending));
-  });
+    if (Math.abs(diff) >= 0.5) m.emptied = send(diff, m.how, base.slice(i + 1).filter((x) => !x.closed && !x.pending));
+  };
+  base.forEach((m, i) => { if (m.closed && m.kcal - m.logged >= 0) settle(m, i); });
+  base.forEach((m, i) => { if (m.closed && m.kcal - m.logged < 0) settle(m, i); });
   // each workout goes where its row says (the bank by default)
-  const open = base.filter((m) => !m.closed && !m.pending);
+  const open = base.filter((m) => !m.closed && !m.pending && (m.kcal >= 0.5 || m.prelogged > 0));
   const workouts = (d?.entries ?? []).filter((e) => e.kind === 'exercise').map((e) => ({ id: e.id, kcal: e.kcal, how: chosen[e.id] ?? flow.move }));
   for (const w of workouts) send(w.kcal, w.how, open);
   const moved = exercised(d);
