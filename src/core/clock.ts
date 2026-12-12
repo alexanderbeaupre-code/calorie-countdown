@@ -48,7 +48,9 @@ export type Profile = {
   /** Meals you marked skipped today, and where their calories went. */
   skipped?: { day: string; items: { key: string; how: 'spread' | 'next' | 'bank' }[] } | null;
   /** Defaults for where a meal's leftover / overage and workout calories go (Settings › Your meals). */
-  flow?: { under: 'spread' | 'next' | 'bank'; over: 'spread' | 'next' | 'bank'; move: 'spread' | 'next' | 'bank' } | null;
+  flow?: { under: 'spread' | 'next' | 'bank'; over: 'spread' | 'next' | 'bank'; move: 'spread' | 'next' | 'bank'; overflow?: 'ask' | 'skip' | 'spread' | 'bank' } | null;
+  /** Meals added on the Clock for one day (no planned size). */
+  dayMeals?: { day: string; items: { key: string; label: string; at: number }[] } | null;
   /** Today's choices that differ from the defaults, by meal key or workout entry id. */
   dayUse?: { day: string; items: Record<string, 'spread' | 'next' | 'bank'> } | null;
   /** A meal you chose to wait for until its planned time (Next meal clock), today only. */
@@ -79,7 +81,7 @@ export const MEALS: MealDef[] = [
 /** Built-in meals followed by the user's own. */
 export const allMeals = (custom: MealDef[] = []): MealDef[] => [...MEALS, ...custom.filter((c) => !MEALS.some((m) => m.value === c.value))];
 export const mealLabel = (m: Meal, custom: MealDef[] = []) =>
-  allMeals(custom).find((x) => x.value === m)?.label ?? (m === 'wild' ? 'Went wild' : m.charAt(0).toUpperCase() + m.slice(1));
+  allMeals(custom).find((x) => x.value === m)?.label ?? (m === 'wild' ? 'Went wild' : (m.charAt(0).toUpperCase() + m.slice(1)).replace(/-/g, ' '));
 /** A stable id for a new meal name, unique among existing ones. */
 export function mealId(label: string, existing: MealDef[]): Meal {
   const base = label.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 30) || 'meal';

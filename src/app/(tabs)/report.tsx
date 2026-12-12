@@ -65,7 +65,7 @@ function DayLogCards({ day }: { day: string }) {
   const dz = useDrag();
   const items = [...(days[day]?.entries ?? [])].sort((a, b) => a.at - b.at);
   // the meal plan's meals in time order (set in Settings, Your meals), plus any other meal with food that day
-  const ids = mealPills(mealPlanOf(rawProfile, meals, day), mealTotals(days[day])).map((m) => m.key);
+  const ids = mealPills(mealPlanOf(rawProfile, meals, day), mealTotals(days[day]), rawProfile?.skipped?.day === day ? rawProfile.skipped.items.map((x) => x.key) : []).map((m) => m.key);
   for (const e of items) if (e.kind === 'food' && !ids.includes(mealOf(e)) && mealOf(e) !== WILD) ids.push(mealOf(e));
   // meals shown only when picked from + Add meal (skipped meals, Went wild) or when they hold food
   const [extra, setExtra] = useState<{ day: string; keys: string[] }>({ day, keys: [] });

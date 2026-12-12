@@ -18,7 +18,7 @@ import { Biometrics } from '@/ui/Biometrics';
 import { Notes } from '@/ui/Notes';
 import { ExerciseSearch } from '@/ui/ExerciseSearch';
 import { FoodSearch } from '@/ui/FoodSearch';
-import { BankLine, MealSummary } from '@/ui/Flow';
+import { BankLine, MealSummary, OverflowPopup } from '@/ui/Flow';
 import { useNow } from '@/ui/useNow';
 import { PlannedRows } from '@/ui/Planned';
 import { DragZone, dropEntry } from '@/ui/DragSort';
@@ -210,6 +210,7 @@ function MealView({ profile, days, todayK, now }: { profile: Profile; days: Days
       </View>
       <Bar frac={c.frac} color={color} />
       <BankLine />
+      <OverflowPopup />
     </>
   );
 }

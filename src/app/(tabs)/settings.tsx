@@ -9,7 +9,7 @@ import { checkGoal, checkPhase, daysInclusive, impliedGoalDate, phaseKind, planT
 import { useStore } from '@/data/store';
 import { supabase } from '@/lib/supabase';
 import { DEFAULT_FLOW } from '@/core/mealplan';
-import { FlowSelect } from '@/ui/Flow';
+import { FlowSelect, OverflowSelect } from '@/ui/Flow';
 import { Button, Segmented } from '@/ui/Button';
 import { Confirm } from '@/ui/Confirm';
 import { DragZone, Grip, useDrag } from '@/ui/DragSort';
@@ -571,7 +571,7 @@ function MealsSection() {
 function FlowDefaults() {
   const { rawProfile, setPrefs } = useStore();
   const flow = { ...DEFAULT_FLOW, ...(rawProfile?.flow ?? {}) };
-  const rows: { key: keyof typeof flow; label: string }[] = [
+  const rows: { key: 'under' | 'over' | 'move'; label: string }[] = [
     { key: 'under', label: 'Ate less than a meal' },
     { key: 'over', label: 'Ate more than a meal' },
     { key: 'move', label: 'Workouts' },
@@ -585,6 +585,10 @@ function FlowDefaults() {
           <FlowSelect value={flow[r.key]} label={r.label} onPick={(h) => setPrefs({ flow: { ...flow, [r.key]: h } })} />
         </View>
       ))}
+      <View style={[s.row, { justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }]}>
+        <Text style={[s.body, { flex: 1, minWidth: 140 }]}>Ran over more than the next meal</Text>
+        <OverflowSelect value={flow.overflow ?? 'ask'} label="Ran over more than the next meal" onPick={(h) => setPrefs({ flow: { ...flow, overflow: h } })} />
+      </View>
     </View>
   );
 }
