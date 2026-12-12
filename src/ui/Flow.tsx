@@ -89,7 +89,10 @@ export function MealSummary({ meal }: { meal: Meal }) {
   const due = !m.closed && (m.pending || Date.now() >= m.t);
   let text: string | null = null;
   if (m.skipped) text = `Skipped · ${fmt(m.planned)}`;
-  else if (m.closed) text = Math.abs(m.diff) < 1 ? 'On plan' : `${fmt(Math.abs(m.diff))} ${m.diff > 0 ? 'under' : 'over'}`;
+  else if (m.closed) {
+    const target = m.logged + m.diff; // the meal's size when it settled
+    text = `${fmt(m.logged)}/${fmt(target)} · ${Math.abs(m.diff) < 1 ? 'on plan' : `${fmt(Math.abs(m.diff))} ${m.diff > 0 ? 'under' : 'over'}`}`;
+  }
   if (!text && !due) return null;
   return (
     <View style={[s.row, { justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', marginTop: 6, paddingHorizontal: 12, paddingVertical: 6, borderRadius: 12, borderWidth: 1, borderColor: C.line, borderStyle: 'dashed' }]}>
