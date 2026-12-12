@@ -3,16 +3,15 @@
  * or Bank (eat anytime). Each meal's summary row and each workout row carry the choice; Settings holds the
  * defaults. Today's taps are saved in prefs.dayUse.
  */
-import { createElement, useState } from 'react';
-import { Modal, Platform, Pressable, Text, View } from 'react-native';
+import { createElement } from 'react';
+import { Platform, Pressable, Text, View } from 'react-native';
 
 import { todayKey, type Meal } from '@/core/clock';
 import { DEFAULT_FLOW, mealClock, mealPlanOf, type Overflow, type SkipHow } from '@/core/mealplan';
 import { useStore } from '@/data/store';
 
-import { Button } from './Button';
 import { useNow } from './useNow';
-import { C, F, fmt, hov, s } from './theme';
+import { C, fmt, hov, s } from './theme';
 
 const OPTIONS: { value: SkipHow; label: string }[] = [
   { value: 'next', label: 'Next' },
@@ -36,11 +35,9 @@ export function useFlow() {
     unskip: (key: string) => setPrefs({ skipped: { day: todayK, items: skips.filter((x) => x.key !== key) } }),
     /** Settle `key`'s overage with `how`; with `skip`, also skip those meals for today. */
     overflow: (key: string, how: SkipHow, skip: string[] = []) => setPrefs({
-      dayUse: { day: todayK, items: { ...items, [key]: how, [`${key}!`]: how } },
+      dayUse: { day: todayK, items: { ...items, [key]: how } },
       ...(skip.length ? { skipped: { day: todayK, items: [...skips.filter((x) => !skip.includes(x.key)), ...skip.map((k) => ({ key: k, how: 'next' as SkipHow }))] } } : {}),
     }),
-    /** Overflow popups already answered today (marked `<meal>!` in dayUse). */
-    answered: (key: string) => !!items[`${key}!`],
     /** Today's removed meals: skipped with nothing logged, plus meals an overage emptied when the default is Skip. */
     hidden: [
       ...skips.map((x) => x.key),
@@ -102,6 +99,8 @@ export function OverflowSelect({ value, onPick, label }: { value: Overflow; onPi
   return <Select value={value} onPick={onPick} label={label} options={OVERFLOW} />;
 }
 
+const and = (xs: string[]) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
+
 const link = (text: string, onPress: () => void, a11y: string) => (
   <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={a11y} hitSlop={8}>
     {(st) => <Text style={{ color: hov(st) ? C.ink : C.dim, fontSize: 13, fontWeight: '600', textDecorationLine: 'underline' }}>{text}</Text>}
@@ -122,6 +121,9 @@ export function MealSummary({ meal }: { meal: Meal }) {
     text = `${fmt(m.logged)}/${fmt(target)} · ${Math.abs(m.diff) < 1 ? 'on plan' : `${fmt(Math.abs(m.diff))} ${m.diff > 0 ? 'under' : 'over'}`}`;
   }
   if (!text && !due) return null;
+  // an overage sent to Next that empties later meals: offer to skip them today
+  const gone = m.diff < -0.5 && m.how === 'next' ? f.c.meals.filter((x) => m.emptied.includes(x.key) && !x.closed) : [];
+  const names = and(gone.map((x) => x.label.toLowerCase()));
   return (
     <View style={[s.row, { justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', marginTop: 6, paddingHorizontal: 12, paddingVertical: 6, borderRadius: 12, borderWidth: 1, borderColor: C.line, borderStyle: 'dashed' }]}>
       {due ? (
@@ -136,6 +138,12 @@ export function MealSummary({ meal }: { meal: Meal }) {
             {m.skipped && link('Undo', () => f.unskip(meal), `Undo skipping ${m.label}`)}
           </View>
           {Math.abs(m.diff) >= 1 && m.how && <FlowChips value={m.how} onPick={(h) => f.choose(meal, h)} color={C.coral} label={`${m.label} ${m.diff > 0 ? 'leftover' : 'overage'}`} />}
+          {gone.length > 0 && (
+            <View style={[s.row, { width: '100%', gap: 8 }]}>
+              <Text style={s.dim}>Empties {names}</Text>
+              {link(`Skip ${names}`, () => f.overflow(meal, 'next', gone.map((x) => x.key)), `Skip ${names} today`)}
+            </View>
+          )}
         </>
       )}
     </View>
@@ -166,37 +174,3 @@ export function BankLine() {
   );
 }
 
-const and = (xs: string[]) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
-
-/**
- * Asks once when a meal ran over by more than the next meal holds (default "Ask me"):
- * skip the meal(s) it emptied today, spread it over the meals ahead, or bank it.
- */
-export function OverflowPopup() {
-  const f = useFlow();
-  const { rawProfile } = useStore();
-  const [later, setLater] = useState<string[]>([]);
-  if (!f || (rawProfile?.flow?.overflow ?? DEFAULT_FLOW.overflow) !== 'ask') return null;
-  const m = f.c.meals.find((x) => x.closed && !x.skipped && !f.answered(x.key) && x.diff < -0.5 && x.how === 'next' && (x.emptied?.length ?? 0) > 0 && !later.includes(x.key));
-  if (!m) return null;
-  const gone = f.c.meals.filter((x) => m.emptied!.includes(x.key));
-  const names = and(gone.map((x) => x.label.toLowerCase()));
-  const first = gone[0];
-  const close = () => setLater([...later, m.key]);
-  return (
-    <Modal visible transparent animationType="fade" onRequestClose={close}>
-      <Pressable onPress={close} accessibilityLabel="Not now" style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.6)', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
-        <Pressable onPress={() => {}} accessibilityRole="alert"
-          style={{ width: '100%', maxWidth: 420, backgroundColor: C.panel, borderRadius: 16, borderWidth: 1, borderColor: C.line, padding: 18, gap: 10 }}>
-          <Text style={{ fontFamily: F.digits, fontSize: 18, color: C.ink }}>{m.label} ran {fmt(-m.diff)} over</Text>
-          <Text style={[s.dim, { color: C.ink, lineHeight: 20 }]}>
-            That’s more than your {fmt(first.planned)} {first.label.toLowerCase()}{gone.length > 1 ? ` (and ${and(gone.slice(1).map((x) => x.label.toLowerCase()))})` : ''}.
-          </Text>
-          <Button label={`Skip ${names} today`} primary tone="food" onPress={() => f.overflow(m.key, 'next', m.emptied!)} />
-          <Button label="Spread it over the rest of the day" onPress={() => f.overflow(m.key, 'spread')} />
-          <Button label="Bank it" onPress={() => f.overflow(m.key, 'bank')} />
-        </Pressable>
-      </Pressable>
-    </Modal>
-  );
-}
