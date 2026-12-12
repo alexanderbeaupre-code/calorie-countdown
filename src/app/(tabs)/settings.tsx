@@ -9,7 +9,7 @@ import { checkGoal, checkPhase, daysInclusive, impliedGoalDate, phaseKind, planT
 import { useStore } from '@/data/store';
 import { supabase } from '@/lib/supabase';
 import { DEFAULT_FLOW } from '@/core/mealplan';
-import { FlowChips } from '@/ui/Flow';
+import { FlowSelect } from '@/ui/Flow';
 import { Button, Segmented } from '@/ui/Button';
 import { Confirm } from '@/ui/Confirm';
 import { DragZone, Grip, useDrag } from '@/ui/DragSort';
@@ -571,10 +571,10 @@ function MealsSection() {
 function FlowDefaults() {
   const { rawProfile, setPrefs } = useStore();
   const flow = { ...DEFAULT_FLOW, ...(rawProfile?.flow ?? {}) };
-  const rows: { key: keyof typeof flow; label: string; color: string }[] = [
-    { key: 'under', label: 'Ate less than a meal', color: C.coral },
-    { key: 'over', label: 'Ate more than a meal', color: C.coral },
-    { key: 'move', label: 'Workouts', color: C.glow },
+  const rows: { key: keyof typeof flow; label: string }[] = [
+    { key: 'under', label: 'Ate less than a meal' },
+    { key: 'over', label: 'Ate more than a meal' },
+    { key: 'move', label: 'Workouts' },
   ];
   return (
     <View style={[s.card, { gap: 8, marginTop: 12 }]}>
@@ -582,7 +582,7 @@ function FlowDefaults() {
       {rows.map((r) => (
         <View key={r.key} style={[s.row, { justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }]}>
           <Text style={[s.body, { flex: 1, minWidth: 140 }]}>{r.label}</Text>
-          <FlowChips value={flow[r.key]} color={r.color} label={r.label} onPick={(h) => setPrefs({ flow: { ...flow, [r.key]: h } })} />
+          <FlowSelect value={flow[r.key]} label={r.label} onPick={(h) => setPrefs({ flow: { ...flow, [r.key]: h } })} />
         </View>
       ))}
     </View>
