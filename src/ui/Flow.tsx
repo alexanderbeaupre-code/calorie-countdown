@@ -36,9 +36,11 @@ export function useFlow() {
     unskip: (key: string) => setPrefs({ skipped: { day: todayK, items: skips.filter((x) => x.key !== key) } }),
     /** Settle `key`'s overage with `how`; with `skip`, also skip those meals for today. */
     overflow: (key: string, how: SkipHow, skip: string[] = []) => setPrefs({
-      dayUse: { day: todayK, items: { ...items, [key]: how } },
+      dayUse: { day: todayK, items: { ...items, [key]: how, [`${key}!`]: how } },
       ...(skip.length ? { skipped: { day: todayK, items: [...skips.filter((x) => !skip.includes(x.key)), ...skip.map((k) => ({ key: k, how: 'next' as SkipHow }))] } } : {}),
     }),
+    /** Overflow popups already answered today (marked `<meal>!` in dayUse). */
+    answered: (key: string) => !!items[`${key}!`],
     /** Today's removed meals: skipped with nothing logged, plus meals an overage emptied when the default is Skip. */
     hidden: [
       ...skips.map((x) => x.key),
@@ -175,7 +177,7 @@ export function OverflowPopup() {
   const { rawProfile } = useStore();
   const [later, setLater] = useState<string[]>([]);
   if (!f || (rawProfile?.flow?.overflow ?? DEFAULT_FLOW.overflow) !== 'ask') return null;
-  const m = f.c.meals.find((x) => x.closed && !x.skipped && !x.chosen && x.diff < -0.5 && x.how === 'next' && (x.emptied?.length ?? 0) > 0 && !later.includes(x.key));
+  const m = f.c.meals.find((x) => x.closed && !x.skipped && !f.answered(x.key) && x.diff < -0.5 && x.how === 'next' && (x.emptied?.length ?? 0) > 0 && !later.includes(x.key));
   if (!m) return null;
   const gone = f.c.meals.filter((x) => m.emptied!.includes(x.key));
   const names = and(gone.map((x) => x.label.toLowerCase()));
