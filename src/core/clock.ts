@@ -47,8 +47,10 @@ export type Profile = {
   dayOrder?: { day: string; keys: string[] } | null;
   /** Meals you marked skipped today, and where their calories went. */
   skipped?: { day: string; items: { key: string; how: 'spread' | 'next' | 'bank' }[] } | null;
-  /** Where today's workout calories go: kept to eat anytime (default), onto the next meal, or spread over the meals ahead. */
-  workoutUse?: { day: string; how: 'spread' | 'next' | 'bank' } | null;
+  /** Defaults for where a meal's leftover / overage and workout calories go (Settings › Your meals). */
+  flow?: { under: 'spread' | 'next' | 'bank'; over: 'spread' | 'next' | 'bank'; move: 'spread' | 'next' | 'bank' } | null;
+  /** Today's choices that differ from the defaults, by meal key or workout entry id. */
+  dayUse?: { day: string; items: Record<string, 'spread' | 'next' | 'bank'> } | null;
   /** A meal you chose to wait for until its planned time (Next meal clock), today only. */
   waitMeal?: { day: string; key: string } | null;
   /** Show the Went wild button on Calendar and Report days (default on). */
