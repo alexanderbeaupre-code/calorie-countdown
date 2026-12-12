@@ -275,7 +275,12 @@ export function mealClock(plan: MealPlan, p: Profile, d: DayLog | undefined, now
     }
     return emptied;
   };
-  // leftovers settle before overages, so an overage can use what a skipped or light meal passed on
+  // A leftover goes forward to later meals that haven't settled yet, even ones already logged, so a meal
+  // you pushed calories into settles against its new size. Workouts land on meals not yet eaten when the
+  // workout was logged. Overages settle last, against meals still open.
+  const settled = new Set<string>();
+  const firstFood: Record<string, number> = {};
+  for (const e of d?.entries ?? []) if (e.kind === 'food') { const k = mealOf(e); firstFood[k] = Math.min(firstFood[k] ?? Infinity, e.at); }
   const settle = (m: (typeof base)[number], i: number) => {
     const diff = m.kcal - m.logged; // + under, − over (a skipped meal is all under)
     const pick = chosen[m.key] ?? skips.find((x) => x.key === m.key && m.skipped)?.how;
@@ -288,14 +293,18 @@ export function mealClock(plan: MealPlan, p: Profile, d: DayLog | undefined, now
     }
     m.diff = diff;
     m.kcal = m.logged;
-    if (Math.abs(diff) >= 0.5) m.emptied = send(diff, m.how, base.slice(i + 1).filter((x) => !x.closed && !x.pending));
+    settled.add(m.key);
+    const rest = base.slice(i + 1).filter((x) => !x.pending && (diff >= 0 ? !settled.has(x.key) : !x.closed));
+    if (Math.abs(diff) >= 0.5) m.emptied = send(diff, m.how, rest);
   };
   base.forEach((m, i) => { if (m.closed && m.kcal - m.logged >= 0) settle(m, i); });
-  base.forEach((m, i) => { if (m.closed && m.kcal - m.logged < 0) settle(m, i); });
   // each workout goes where its row says (the bank by default)
+  const workouts = (d?.entries ?? []).filter((e) => e.kind === 'exercise').map((e) => ({ id: e.id, at: e.at, kcal: e.kcal, how: chosen[e.id] ?? flow.move }));
+  for (const w of workouts) {
+    send(w.kcal, w.how, base.filter((m) => !m.pending && !settled.has(m.key) && (!m.closed || (firstFood[m.key] ?? Infinity) > w.at) && (m.kcal >= 0.5 || m.prelogged > 0 || m.closed)));
+  }
+  base.forEach((m, i) => { if (m.closed && !settled.has(m.key)) settle(m, i); });
   const open = base.filter((m) => !m.closed && !m.pending && (m.kcal >= 0.5 || m.prelogged > 0));
-  const workouts = (d?.entries ?? []).filter((e) => e.kind === 'exercise').map((e) => ({ id: e.id, kcal: e.kcal, how: chosen[e.id] ?? flow.move }));
-  for (const w of workouts) send(w.kcal, w.how, open);
   const moved = exercised(d);
   const meals = base;
   const left = dailyEatTarget(p) + moved - eaten(d);
