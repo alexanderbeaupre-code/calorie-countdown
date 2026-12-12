@@ -229,7 +229,7 @@ export function mealClock(plan: MealPlan, p: Profile, d: DayLog | undefined, now
     const skip = lg > 0 ? undefined : skips.find((x) => x.key === key);
     return {
       key, label, at, kcal, planned: kcal, t: atMinute(p, now, at), logged: lg, skipped: !!skip, closed: lg > 0 || !!skip,
-      pending: false, prelogged: 0, diff: 0, how: undefined as SkipHow | undefined, chosen: false, emptied: [] as string[],
+      pending: false, prelogged: 0, diff: 0, how: undefined as SkipHow | undefined, chosen: false, emptied: [] as string[], adds: {} as Record<string, number>,
     };
   });
   // food logged ahead of time sets its meal's size; the difference is shared over the other open meals by size
@@ -250,16 +250,19 @@ export function mealClock(plan: MealPlan, p: Profile, d: DayLog | undefined, now
   // send `amount` (negative = take away) to the meals in `rest`; what can't land goes to the bank
   // Next rolls forward: an overage empties the next meal, then takes from the one after, and so on.
   // Returns the meals it emptied. What can't land anywhere goes to the bank.
-  const send = (amount: number, how: SkipHow, rest: typeof base): string[] => {
+  // `src` names where the calories came from, so a meal can show what changed its size
+  const send = (amount: number, how: SkipHow, rest: typeof base, src = ''): string[] => {
     const emptied: string[] = [];
+    const note = (m: (typeof base)[number], delta: number) => { if (src && Math.abs(delta) >= 0.5) m.adds[src] = (m.adds[src] ?? 0) + delta; };
     const live = rest.filter((m) => m.kcal > 0.5 || amount > 0);
     if (how === 'bank' || !live.length) { bank += amount; return emptied; }
     if (how === 'next') {
-      if (amount >= 0) { live[0].kcal += amount; return emptied; }
+      if (amount >= 0) { live[0].kcal += amount; note(live[0], amount); return emptied; }
       let a = amount;
       for (const m of live) {
         const take = Math.min(m.kcal, -a);
         m.kcal -= take;
+        note(m, -take);
         a += take;
         if (m.kcal < 0.5) { m.kcal = 0; emptied.push(m.key); }
         if (a > -0.5) break;
@@ -271,7 +274,7 @@ export function mealClock(plan: MealPlan, p: Profile, d: DayLog | undefined, now
     for (const m of live) {
       const share = total > 0 ? (amount * m.kcal) / total : amount / live.length;
       const nextKcal = m.kcal + share;
-      if (nextKcal < 0.5) { bank += Math.min(0, nextKcal); m.kcal = 0; emptied.push(m.key); } else m.kcal = nextKcal;
+      if (nextKcal < 0.5) { bank += Math.min(0, nextKcal); note(m, -m.kcal); m.kcal = 0; emptied.push(m.key); } else { note(m, share); m.kcal = nextKcal; }
     }
     return emptied;
   };
@@ -295,13 +298,13 @@ export function mealClock(plan: MealPlan, p: Profile, d: DayLog | undefined, now
     m.kcal = m.logged;
     settled.add(m.key);
     const rest = base.slice(i + 1).filter((x) => !x.pending && (diff >= 0 ? !settled.has(x.key) : !x.closed));
-    if (Math.abs(diff) >= 0.5) m.emptied = send(diff, m.how, rest);
+    if (Math.abs(diff) >= 0.5) m.emptied = send(diff, m.how, rest, m.label.toLowerCase());
   };
   base.forEach((m, i) => { if (m.closed && m.kcal - m.logged >= 0) settle(m, i); });
   // each workout goes where its row says (the bank by default)
-  const workouts = (d?.entries ?? []).filter((e) => e.kind === 'exercise').map((e) => ({ id: e.id, at: e.at, kcal: e.kcal, how: chosen[e.id] ?? flow.move }));
+  const workouts = (d?.entries ?? []).filter((e) => e.kind === 'exercise').map((e) => ({ id: e.id, at: e.at, kcal: e.kcal, label: (e.label || 'workout').split(',')[0].trim().toLowerCase(), how: chosen[e.id] ?? flow.move }));
   for (const w of workouts) {
-    send(w.kcal, w.how, base.filter((m) => !m.pending && !settled.has(m.key) && (!m.closed || (firstFood[m.key] ?? Infinity) > w.at) && (m.kcal >= 0.5 || m.prelogged > 0 || m.closed)));
+    send(w.kcal, w.how, base.filter((m) => !m.pending && !settled.has(m.key) && (!m.closed || (firstFood[m.key] ?? Infinity) > w.at) && (m.kcal >= 0.5 || m.prelogged > 0 || m.closed)), w.label);
   }
   base.forEach((m, i) => { if (m.closed && !settled.has(m.key)) settle(m, i); });
   const open = base.filter((m) => !m.closed && !m.pending && (m.kcal >= 0.5 || m.prelogged > 0));
