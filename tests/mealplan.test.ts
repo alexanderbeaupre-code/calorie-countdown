@@ -149,28 +149,33 @@ test('each meal settles on its own choice: next, spread, or bank (the bank can g
   ] };
   const now = new Date(2026, 11, 11, 14, 0);
   const day = '2026-12-11';
-  // defaults: breakfast 200 under → next (lunch, already logged, so snack); lunch 300 over → spread over snack + dinner by size; run → bank
+  // defaults: breakfast 200 under → next (lunch, even though it's logged: 460 + 200 = 660); lunch then 100 over
+  // → spread over snack + dinner by size; run → bank
   const c = mealClock(plan as never, p, d, now);
   const b = c.meals.find((m) => m.key === 'breakfast')!;
   assert.equal(b.how, 'next');
   assert.equal(Math.round(b.diff), 200);
-  assert.equal(c.meals.find((m) => m.key === 'lunch')!.how, 'spread');
-  // snack 160 + 200 = 360; then −300 spread over 360 + 540 by size: snack 360 − 120 = 240, dinner 540 − 180 = 360
-  assert.equal(Math.round(c.size), 240);
-  assert.equal(Math.round(c.meals.find((m) => m.key === 'dinner')!.kcal), 360);
+  const l = c.meals.find((m) => m.key === 'lunch')!;
+  assert.equal(l.how, 'spread');
+  assert.equal(Math.round(l.diff), -100);
+  // snack 160 − 100 × 160/700 ≈ 137, dinner 540 − 77 ≈ 463
+  assert.equal(Math.round(c.size), 137);
+  assert.equal(Math.round(c.meals.find((m) => m.key === 'dinner')!.kcal), 463);
   assert.equal(c.bank, 300);
   // tap Bank on lunch's overage: paid from the run, meals stay
   const c2 = mealClock(plan as never, p, d, now, { use: { day, items: { lunch: 'bank' } } });
-  assert.equal(c2.bank, 0);
-  assert.equal(Math.round(c2.size), 360);
+  assert.equal(c2.bank, 200);
+  assert.equal(Math.round(c2.size), 160);
   assert.equal(Math.round(c2.meals.find((m) => m.key === 'dinner')!.kcal), 540);
-  // bank lunch's overage and send the run to the next meal: the bank goes below zero
+  // the run (before lunch was eaten) sent to Next lands on lunch: 960, so lunch comes in 200 under
   const c3 = mealClock(plan as never, p, d, now, { use: { day, items: { lunch: 'bank', r: 'next' } } });
-  assert.equal(c3.bank, -300);
-  assert.equal(Math.round(c3.size), 660);
-  // spread a workout over the meals ahead by size: 300 × 360/900 = 120 to snack
-  const c4 = mealClock(plan as never, p, d, now, { use: { day, items: { lunch: 'bank', r: 'spread' } } });
-  assert.equal(Math.round(c4.size), 480);
+  assert.equal(Math.round(c3.meals.find((m) => m.key === 'lunch')!.diff), 200);
+  assert.equal(c3.bank, 200);
+  // a workout after lunch was eaten skips it
+  const d2 = { entries: [...d.entries.filter((e) => e.id !== 'r'), { id: 'r', kind: 'exercise' as const, kcal: 300, label: 'run', at: at(13) }] };
+  const c4 = mealClock(plan as never, p, d2, now, { use: { day, items: { lunch: 'bank', r: 'next' } } });
+  assert.equal(Math.round(c4.size), 460);
+  assert.equal(c4.bank, -100);
   // another day's choices do nothing
   assert.equal(mealClock(plan as never, p, d, now, { use: { day: '2026-12-10', items: { lunch: 'bank' } } }).bank, 300);
   // Settings defaults apply
