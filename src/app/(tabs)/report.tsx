@@ -25,7 +25,6 @@ import { FoodSearch } from '@/ui/FoodSearch';
 import { BLOCK, EntryRow, StarButton } from '@/ui/LogList';
 import { SoupIcon } from '@/ui/SoupIcon';
 import { PlannedRows } from '@/ui/Planned';
-import { MealSummary } from '@/ui/Flow';
 import { Notice } from '@/ui/Notice';
 import { WentWild } from '@/ui/WentWild';
 import { WILD } from '@/core/wild';
@@ -139,10 +138,9 @@ function DayLogCards({ day }: { day: string }) {
               {g.key !== 'exercise' && g.key !== WILD && <PlannedRows day={day} meal={g.key as Meal} />}
               {g.items.length > 0 && (
                 <View style={BLOCK}>
-                  {g.items.map((e) => <EntryRow key={e.id} day={day} entry={e} card={g.key} inset />)}
+                  {g.items.map((e) => <EntryRow key={e.id} day={day} entry={e} card={g.key} inset noFlow />)}
                 </View>
               )}
-              {day === todayK && g.key !== 'exercise' && g.key !== WILD && <MealSummary meal={g.key as Meal} />}
             </View>
           </View>
         );

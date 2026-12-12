@@ -167,7 +167,8 @@ function RowBase({ title, at, timeSet, value, valueColor, inset, left, actions, 
 }
 
 /** A logged food or workout. */
-export function EntryRow({ day, entry, card, inset }: { day: string; entry: Entry; card?: string; inset?: boolean }) {
+/** `noFlow` hides the workout Next · Spread · Bank chips (they belong to the Clock, not the Report log). */
+export function EntryRow({ day, entry, card, inset, noFlow }: { day: string; entry: Entry; card?: string; inset?: boolean; noFlow?: boolean }) {
   const { removeEntry, toggleFavorite, isFavorite } = useStore();
   const dz = useDrag();
   const lifted = dz?.drag?.id === entry.id ? { dy: dz.drag.dy } : null;
@@ -187,7 +188,7 @@ export function EntryRow({ day, entry, card, inset }: { day: string; entry: Entr
         { label: 'Remove', onPress: () => removeEntry(day, entry.id) },
       ]}
       below={<>
-        {!food && <WorkoutFlow id={entry.id} label={entry.label || 'Workout'} />}
+        {!food && !noFlow && <WorkoutFlow id={entry.id} label={entry.label || 'Workout'} />}
         {editOpen && <View style={{ padding: inset ? 8 : 0 }}><EntryEditor day={day} entry={entry} onDone={() => setEditOpen(false)} /></View>}
         {!!note && <View style={{ paddingHorizontal: inset ? 12 : 0, paddingBottom: 6 }}><Notice text={note} color={C.dim} onClear={() => setNote('')} /></View>}
       </>}
