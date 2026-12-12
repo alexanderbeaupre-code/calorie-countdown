@@ -3,7 +3,8 @@
  * or Bank (eat anytime). Each meal's summary row and each workout row carry the choice; Settings holds the
  * defaults. Today's taps are saved in prefs.dayUse.
  */
-import { Pressable, Text, View } from 'react-native';
+import { createElement } from 'react';
+import { Platform, Pressable, Text, View } from 'react-native';
 
 import { todayKey, type Meal } from '@/core/clock';
 import { DEFAULT_FLOW, mealClock, mealPlanOf, type SkipHow } from '@/core/mealplan';
@@ -50,6 +51,26 @@ export function FlowChips({ value, onPick, color, label }: { value: SkipHow; onP
         );
       })}
     </View>
+  );
+}
+
+const LONG: Record<SkipHow, string> = { next: 'Next meal', spread: 'Spread over meals ahead', bank: 'Bank (eat anytime)' };
+
+/** A dropdown for the Settings defaults. */
+export function FlowSelect({ value, onPick, label }: { value: SkipHow; onPick: (h: SkipHow) => void; label: string }) {
+  if (Platform.OS === 'web') {
+    return createElement('select', {
+      value, 'aria-label': label,
+      onChange: (e: { target: { value: string } }) => onPick(e.target.value as SkipHow),
+      style: { minHeight: 38, borderRadius: 10, border: `1px solid ${C.line}`, background: C.panel, color: C.ink, padding: '0 10px', fontSize: 15, cursor: 'pointer' },
+    }, OPTIONS.map((o) => createElement('option', { key: o.value, value: o.value }, LONG[o.value])));
+  }
+  const i = OPTIONS.findIndex((o) => o.value === value);
+  return (
+    <Pressable onPress={() => onPick(OPTIONS[(i + 1) % OPTIONS.length].value)} accessibilityRole="button" accessibilityLabel={`${label}: ${LONG[value]}`}
+      style={(st) => ({ minHeight: 38, paddingHorizontal: 10, borderRadius: 10, borderWidth: 1, borderColor: hov(st) ? C.dim : C.line, justifyContent: 'center' })}>
+      <Text style={{ color: C.ink, fontSize: 15 }}>{LONG[value]} ▾</Text>
+    </Pressable>
   );
 }
 
